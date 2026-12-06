@@ -1,4 +1,7 @@
 {
   "cleanUrls": true,
-  "trailingSlash": false
+  "trailingSlash": false,
+  "redirects": [
+    { "source": "/meter-maids", "destination": "https://claude.ai/artifact/32rZEKBHu8yvAPkAqAbqjZ", "permanent": false }
+  ]
 }
