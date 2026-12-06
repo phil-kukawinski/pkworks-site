@@ -287,9 +287,9 @@ main.wrap{padding-bottom:96px}
 .inc{display:flex;align-items:center;gap:12px;font-weight:600;min-height:40px;justify-content:space-between}
 .inc input{width:22px;height:22px;accent-color:#8e3b1f;flex:none}
 label.inc{justify-content:flex-start}
-.sel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .sel select{border:1.5px solid var(--line);background:var(--bg);border-radius:10px;padding:8px;min-height:44px;font-size:16px}
-@media(max-width:520px){.sel{grid-template-columns:1fr 1fr}.sel select:last-child{grid-column:1/-1}}
+@media(max-width:520px){.sel{grid-template-columns:1fr 1fr}}
 .linkb{border:0;background:transparent;color:var(--red);font-weight:600;text-decoration:underline;min-height:44px;padding:0 6px}
 .foot{display:grid;gap:12px;justify-items:start}
 .rsec{margin:0 0 22px}
@@ -358,6 +358,13 @@ dialog .disp{font-size:32px;color:var(--red)}
 .swaplist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .swapopt{width:100%;text-align:left;border:2px solid var(--line);background:transparent;color:var(--ink);border-radius:14px;padding:10px 14px;min-height:52px;display:grid;gap:2px;font:inherit}
 .swapopt b{font-size:16px}.swapopt span{font-size:13px;color:var(--soft)}
+.tm{margin-top:14px;border-top:1.5px solid var(--line);padding-top:12px}
+.tm-q{font-weight:700;font-size:15px}
+.tmc{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:8px}
+.tmc button{min-height:44px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-weight:700;font-size:14px;line-height:1.1;padding:4px}
+.tmc button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tm-n{font-size:14px;color:var(--soft);margin:8px 0 0}
+.fnote{display:block;color:var(--soft);font-size:13px;margin:-4px 0 10px}
 .skipopt{border-color:var(--red);margin:6px 0 4px}.skipopt b{color:var(--red)}
 .ch.isdone.skipd b{text-decoration:none}
 .swaplist .empty{padding:8px 0;color:var(--soft)}
@@ -398,6 +405,11 @@ dialog .disp{font-size:32px;color:var(--red)}
     <label class="f">Whose job<select id="cWho"><option value="Either">Either of us</option><option value="Lauren">Lauren only</option><option value="Phil">Phil only</option></select></label>
     <label class="f" id="lastWrap">Last done<input type="date" id="cLast"><small>Leave blank if it's due now</small></label>
   </div>
+  <div class="two">
+    <label class="f">How long<select id="cMins"></select></label>
+    <label class="f">Effort<select id="cEff"><option value="1">Easy</option><option value="2">Medium</option><option value="3">Big job</option></select></label>
+  </div>
+  <small class="fnote">On a rest day (energy 1 to 3), big jobs only come up if they’re top priority.</small>
   <label class="f">Priority<select id="cPrio"><option value="1">Top priority</option><option value="2">High</option><option value="3">Normal</option><option value="4">Low</option></select><small>Higher priority chores come up first.</small></label>
   <label class="chk" id="pausedWrap"><input type="checkbox" id="cPaused"> Archive this chore (it stops coming up until you restore it)</label>
   <div class="acts">
@@ -455,6 +467,20 @@ let curTab=null,plan={},planSkip={},planDay=null,planUnsub=null,planLoaded=false
 const EFF={1:'Easy',2:'Medium',3:'Big'};
 const eff=c=>[1,2,3].includes(+c.effort)?+c.effort:2;
 const other=()=>me==='Lauren'?'Phil':'Lauren';
+// How long each chore takes, in minutes. Library chores start with a sensible guess; anything else goes by effort.
+const LIBMIN={dish:15,counter:10,sweep:10,trash:10,fridge:20,meal:30,oven:30,reset:10,vac:20,dust:20,beds:5,sheets:20,sinks:10,toilets:30,laundry:45,towels:15,emmyroom:15,emmybag:5,emmylunch:10,bowls:5,leiabed:15,yard:20,mail:10,shoes:5,car:30,plants:10,switch:15,filter:10,smoke:10};
+const MINS=[[5,'5 min'],[10,'10 min'],[15,'15 min'],[20,'20 min'],[30,'30 min'],[45,'45 min'],[60,'1 hour'],[90,'1½ hours'],[120,'2 hours'],[180,'3 hours']];
+const minsOf=c=>+c.mins>0?+c.mins:LIBMIN[c.lib]||({1:10,2:20,3:45}[eff(c)]);
+const minTxt=m=>m<60?m+' min':m%60?Math.floor(m/60)+' hr '+(m%60)+' min':m===60?'1 hour':(m/60)+' hours';
+const minsOpts=v=>MINS.some(x=>x[0]===v)?MINS:[...MINS,[v,minTxt(v)]].sort((a,b)=>a[0]-b[0]);
+// Time for chores: set after checking in, counted from when it was set. Check-offs since then use it up.
+const BUDG=[[15,'15 min'],[30,'30 min'],[60,'1 hr'],[120,'2 hrs'],[0,'No limit']];
+const timeSet=p=>{const x=energy.t&&energy.t[p];return x&&+x.m>0?{m:+x.m,at:+x.at||0}:null};
+const usedSince=(p,s)=>{const t=today();let u=0;for(const l of logs)if(l.by===p&&l.day===t&&+l.at>=s.at){const c=chores.find(x=>x.id===l.chore);if(c)u+=minsOf(c)}return u};
+const timeLeft=p=>{const s=timeSet(p);if(!s||lvlOf(p)==null)return Infinity;return Math.max(0,s.m-usedSince(p,s))};
+const plannedMins=(p,t,cur)=>chores.reduce((n,c)=>n+(!c.paused&&!c.pending&&c.name&&!doneToday(c,t)&&cur[c.id]===p?minsOf(c):0),0);
+// On a rest day (1 to 3), big jobs aren't handed out unless they're top priority.
+const bigOK=(p,c)=>!(eff(c)===3&&(lvlOf(p)??5)<=3&&prioOf(c)>1);
 const lvlOf=w=>{const n=+energy[w];return n>=1&&n<=10?n:null};
 const band=n=>n==null?null:n<=3?'rest':n<=6?'steady':'full';
 
@@ -478,9 +504,16 @@ function renderEnergy(){
     return;
   }
   const ct=capText(n),txt=[{rest:'Rest day',steady:'Steady day',full:'Full-steam day'}[band(n)],ct[0].toUpperCase()+ct.slice(1)+(n>=4?`, shared with ${o}.`:'.')];
-  el.innerHTML=`<div class="lvl"><span class="num ${n<=3?'lo':''}">${n}</span><div><div class="disp">${txt[0]}</div><p>${txt[1]}</p><button class="linkb lvlc" id="lvlChange">Change my energy</button></div></div>${pal}`;
+  el.innerHTML=`<div class="lvl"><span class="num ${n<=3?'lo':''}">${n}</span><div><div class="disp">${txt[0]}</div><p>${txt[1]}</p><button class="linkb lvlc" id="lvlChange">Change my energy</button></div></div>${timeRow()}${pal}`;
 }
 
+function timeRow(){
+  const s=timeSet(me),t=today(),plan_=plannedMins(me,t,plan),cur=s?s.m:0;
+  const left=s?timeLeft(me):0;
+  const note=s?(left?`About ${minTxt(left)} left. Your list takes about ${minTxt(plan_)}.`:`Your ${minTxt(s.m)} is used up. Nice work. Pick again if you find more time.`)
+    :`Short on time? Pick how much you have and you’ll only get chores that fit. ${plan_?`Your list takes about ${minTxt(plan_)}.`:''}`;
+  return `<div class="tm"><div class="tm-q">Time for chores ${s?'from '+new Date(s.at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'today'}</div><div class="tmc" role="group" aria-label="Time for chores">${BUDG.map(([m,l])=>`<button data-tm="${m}" aria-pressed="${cur===m}">${l}</button>`).join('')}</div><p class="tm-n">${note.trim()}</p></div>`;
+}
 function item(c,mode){
   const t=today(),due=nextDue(c),d=diff(t,due);
   let when='';
@@ -490,7 +523,7 @@ function item(c,mode){
   else if(mode==='archived')when=okDate(c.last)?`Last done ${fmt(c.last)}`:'Archived';
   else when=c.paused?'Archived':freqName(c.every)+(okDate(c.last)?` · last ${fmt(c.last)}${c.lastBy?' by '+esc(c.lastBy):''}`:'');
   const tick=(mode==='all'||mode==='done'||mode==='archived')?'':`<button class="tick" data-done="${esc(c.id)}" aria-label="Mark ${esc(c.name)} done">${TICK}</button>`;
-  return `<li class="ch ${['today','mine','house'].includes(mode)&&d>0?'late':''} ${mode==='done'?(c.lastSkip?'isdone skipd':'isdone'):''} ${c.paused?'paused':''}" data-id="${esc(c.id)}">${tick}<div class="ct"><b>${esc(c.name)}</b><span class="meta">${mode!=='all'?`<span class="chip">${esc(c.room)}</span>`:''}${isNewToMe(c)?`<span class="newtag">New from ${esc(other())}</span>`:''}${mode==='house'?`<span class="asg ${plan[c.id]===me?'me':PEOPLE.includes(plan[c.id])?'':'none'}">${plan[c.id]===me?'Yours':PEOPLE.includes(plan[c.id])?esc(plan[c.id])+'’s':'Nobody yet'}</span>`:ownerTag(c.owner)?`<span class="who-t">${ownerTag(c.owner)}</span>`:''}${mode!=='all'?`<span class="eff">${KIND[kindOf(c)]}</span>`:''}${prioOf(c)<=2?`<span class="pri">${PRIO[prioOf(c)-1][1]}</span>`:''}<span>${when}</span></span></div><div class="acts2">${mode==='mine'?`<button class="ed sw" data-swap="${esc(c.id)}" aria-label="Swap ${esc(c.name)} for something else">Swap</button>`:mode==='house'&&!PEOPLE.includes(plan[c.id])&&lvlOf(me)!=null&&canHave(me,c)?`<button class="ed sw" data-take="${esc(c.id)}" aria-label="Put ${esc(c.name)} on my list">Take</button>`:''}${mode==='archived'?`<button class="ed sw" data-restore="${esc(c.id)}" aria-label="Restore ${esc(c.name)}">Restore</button>`:''}${mode==='house'||mode==='done'?'':`<button class="ed" data-edit="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">Edit</button>`}</div></li>`;
+  return `<li class="ch ${['today','mine','house'].includes(mode)&&d>0?'late':''} ${mode==='done'?(c.lastSkip?'isdone skipd':'isdone'):''} ${c.paused?'paused':''}" data-id="${esc(c.id)}">${tick}<div class="ct"><b>${esc(c.name)}</b><span class="meta">${mode!=='all'?`<span class="chip">${esc(c.room)}</span>`:''}${isNewToMe(c)?`<span class="newtag">New from ${esc(other())}</span>`:''}${mode==='house'?`<span class="asg ${plan[c.id]===me?'me':PEOPLE.includes(plan[c.id])?'':'none'}">${plan[c.id]===me?'Yours':PEOPLE.includes(plan[c.id])?esc(plan[c.id])+'’s':'Nobody yet'}</span>`:ownerTag(c.owner)?`<span class="who-t">${ownerTag(c.owner)}</span>`:''}${mode!=='all'?`<span class="eff">${KIND[kindOf(c)]}</span>`:''}<span class="mins">${minTxt(minsOf(c))}</span>${prioOf(c)<=2?`<span class="pri">${PRIO[prioOf(c)-1][1]}</span>`:''}<span>${when}</span></span></div><div class="acts2">${mode==='mine'?`<button class="ed sw" data-swap="${esc(c.id)}" aria-label="Swap ${esc(c.name)} for something else">Swap</button>`:mode==='house'&&!PEOPLE.includes(plan[c.id])&&lvlOf(me)!=null&&canHave(me,c)?`<button class="ed sw" data-take="${esc(c.id)}" aria-label="Put ${esc(c.name)} on my list">Take</button>`:''}${mode==='archived'?`<button class="ed sw" data-restore="${esc(c.id)}" aria-label="Restore ${esc(c.name)}">Restore</button>`:''}${mode==='house'||mode==='done'?'':`<button class="ed" data-edit="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">Edit</button>`}</div></li>`;
 }
 
 function cleanerInfo(){
@@ -525,11 +558,11 @@ const LIB=[
 const ENL={1:'Any day',2:'Steady days (4+)',3:'Full-steam days (7+)'};
 const OWO=[['Either','Either of us'],['Lauren','Lauren only'],['Phil','Phil only']];
 const ownName=o=>!o||o==='Either'?'Either of us':o+' only';
-const desc=x=>`${freqName(+x.every)} · ${PRIO[prioOf(x)-1][1]} · ${ownName(x.owner)}`;
-const libDoc=(l,i)=>({name:l[1],room:l[2],every:l[3],effort:l[4],owner:'Either',paused:false,last:addDays(today(),-(l[3]===1?1:((i*5)%l[3])+1)),lastBy:null,lib:l[0],created:Date.now()});
+const desc=x=>`${freqName(+x.every)} · ${minTxt(minsOf(x))} · ${PRIO[prioOf(x)-1][1]} · ${ownName(x.owner)}`;
+const libDoc=(l,i)=>({name:l[1],room:l[2],every:l[3],effort:l[4],mins:LIBMIN[l[0]]||null,owner:'Either',paused:false,last:addDays(today(),-(l[3]===1?1:((i*5)%l[3])+1)),lastBy:null,lib:l[0],created:Date.now()});
 let household=null,hhLoaded=false,dlgMode='direct';
 
-function sel(f,id,opts,val,dis){return `<select data-f="${f}" data-id="${esc(id)}" aria-label="${f==='every'?'How often':f==='prio'?'Priority':'Whose job'}" ${dis}>${opts.map(o=>`<option value="${esc(o[0])}" ${String(o[0])===String(val)?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`}
+function sel(f,id,opts,val,dis){return `<select data-f="${f}" data-id="${esc(id)}" aria-label="${{every:'How often',prio:'Priority',mins:'How long',owner:'Whose job'}[f]}" ${dis}>${opts.map(o=>`<option value="${esc(o[0])}" ${String(o[0])===String(val)?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`}
 
 function lastDone(c){
   if(c.paused)return 'Archived';
@@ -538,10 +571,10 @@ function lastDone(c){
   return `${c.lastSkip?'Marked not needed':'Last done'} ${fmt(c.last)} (${ago})${c.lastBy?' by '+esc(c.lastBy):''}`;
 }
 function srow(x){
-  const {l,c}=x,on=!!c,v=c||{name:l[1],every:l[3],effort:l[4],owner:'Either'},id=c?c.id:l[0],dis=on?'':'disabled';
+  const {l,c}=x,on=!!c,v=c||{name:l[1],every:l[3],effort:l[4],owner:'Either',lib:l[0]},id=c?c.id:l[0],dis=on?'':'disabled';
   const freq=FREQ.some(f=>f[0]==v.every)?FREQ:[...FREQ,[+v.every,'Every '+(+v.every)+' days']];
   const lead=l?`<label class="inc"><input type="checkbox" data-inc="${esc(l[0])}" ${on?'checked':''}><span>${esc(v.name)}</span></label>`:`<div class="inc"><span>${esc(v.name)}</span><button class="linkb" data-edit="${esc(id)}">Edit</button></div>`;
-  return `<li class="srow ${on?'':'off'}">${lead}<div class="sel">${sel('every',id,freq,+v.every,dis)}${sel('prio',id,PRIO,prioOf(v),dis)}${sel('owner',id,OWO,v.owner||'Either',dis)}</div>${on?`<div class="lastd">${lastDone(c)}</div>`:''}</li>`;
+  return `<li class="srow ${on?'':'off'}">${lead}<div class="sel">${sel('every',id,freq,+v.every,dis)}${sel('mins',id,minsOpts(minsOf(v)),minsOf(v),dis)}${sel('prio',id,PRIO,prioOf(v),dis)}${sel('owner',id,OWO,v.owner||'Either',dis)}</div>${on?`<div class="lastd">${lastDone(c)}</div>`:''}</li>`;
 }
 function directList(){
   const live=chores.filter(c=>!c.pending),keys=new Set(LIB.map(l=>l[0]));
@@ -605,7 +638,7 @@ async function act(kind,id){
     else if(kind==='dec'&&c&&c.sug){if(c.sug.kind==='add')await ref.delete();else await ref.update({sug:null})}
     else if(kind==='wd'&&c&&c.sug){if(c.sug.kind==='add'&&c.pending)await ref.delete();else await ref.update({sug:null})}
     else if(kind==='srm')await ref.update({sug:{kind:'remove',by:me}});
-    else if(kind==='sad'){const i=LIB.findIndex(l=>l[0]===id),d=libDoc(LIB[i],i);await ref.set({...d,pending:true,sug:{kind:'add',by:me,f:{name:d.name,room:d.room,every:d.every,effort:d.effort,owner:d.owner}}})}
+    else if(kind==='sad'){const i=LIB.findIndex(l=>l[0]===id),d=libDoc(LIB[i],i);await ref.set({...d,pending:true,sug:{kind:'add',by:me,f:{name:d.name,room:d.room,every:d.every,effort:d.effort,mins:d.mins,owner:d.owner}}})}
   }catch(e){fail(e)}
 }
 
@@ -661,11 +694,12 @@ function allocate(t,cur){
     const p=doneToday(c,t)?(!c.lastSkip&&PEOPLE.includes(c.lastBy)?c.lastBy:null):(PEOPLE.includes(cur[c.id])?cur[c.id]:null);
     if(p){cnt[p][kindOf(c)]++;cnt[p].n++}
   }
-  const out={};
+  const out={},rem={};
+  for(const p of PEOPLE)rem[p]=timeLeft(p)-plannedMins(p,t,cur);
   for(const c of dueToday(t).filter(c=>!PEOPLE.includes(cur[c.id])).sort(priority(t))){
-    const k=kindOf(c);
-    const p=PEOPLE.filter(x=>canHave(x,c)&&!skipped(x,c.id)&&cnt[x][k]<caps[x][k]).sort((a,b)=>cnt[a][k]-cnt[b][k]||cnt[a].n-cnt[b].n)[0];
-    if(p){out[c.id]=p;cnt[p][k]++;cnt[p].n++}
+    const k=kindOf(c),m=minsOf(c);
+    const p=PEOPLE.filter(x=>canHave(x,c)&&!skipped(x,c.id)&&cnt[x][k]<caps[x][k]&&m<=rem[x]&&bigOK(x,c)).sort((a,b)=>cnt[a][k]-cnt[b][k]||cnt[a].n-cnt[b].n)[0];
+    if(p){out[c.id]=p;cnt[p][k]++;cnt[p].n++;rem[p]-=m}
   }
   return out;
 }
@@ -692,12 +726,12 @@ function evenOut(t,cur,upd){
   for(const c of chores){if(c.paused||c.pending||!c.name)continue;const p=doneToday(c,t)?(c.lastSkip?null:c.lastBy):cur[c.id];if(PEOPLE.includes(p))cnt[p][kindOf(c)]++}
   for(const p of PEOPLE){
     if(lvlOf(p)==null)continue;
-    const q=PEOPLE.find(x=>x!==p);
+    const q=PEOPLE.find(x=>x!==p);let rem=timeLeft(p)-plannedMins(p,t,cur);
     for(const k of ['d','w','m']){
       while(cnt[p][k]<caps[p][k]&&caps[q][k]>=ALL&&cnt[q][k]>cnt[p][k]+1){
-        const c=dueToday(t).filter(c=>cur[c.id]===q&&kindOf(c)===k&&canHave(p,c)&&!skipped(p,c.id)).sort(priority(t)).pop();
+        const c=dueToday(t).filter(c=>cur[c.id]===q&&kindOf(c)===k&&canHave(p,c)&&!skipped(p,c.id)&&minsOf(c)<=rem&&bigOK(p,c)).sort(priority(t)).pop();
         if(!c)break;
-        cur[c.id]=p;upd[c.id]=p;cnt[p][k]++;cnt[q][k]--;
+        rem-=minsOf(c);cur[c.id]=p;upd[c.id]=p;cnt[p][k]++;cnt[q][k]--;
       }
     }
   }
@@ -741,7 +775,7 @@ function render(){
   let note=n==null?'':`At ${aN(n)} you get ${capText(n)}${n>=4?`, shared with ${o}`:''}.`;
   note+=on==null?` ${o} hasn’t checked in yet, so some chores are being held for them.`:` ${o} is at ${aN(on)} with ${theirs.length} on their list.`;
   $('#planNote').textContent=planLoaded&&(open.length||doneList.length)?note:'';
-  $('#todayCount').textContent=picks.length?`${picks.length} for you`:'';
+  $('#todayCount').textContent=picks.length?`${picks.length} for you · ${minTxt(picks.reduce((n,c)=>n+minsOf(c),0))}`:'';
   const archived=chores.filter(c=>!c.pending&&c.paused&&c.name).sort((a,b)=>a.name.localeCompare(b.name));
   const lists={All:[...[...open].sort(pr),...doneList],[me]:picks,[o]:[...theirs].sort(pr),Unassigned:[...rest].sort(pr),Completed:doneList,Upcoming:soon,Archived:archived};
   const TABS=['All','Phil','Lauren','Unassigned','Completed','Upcoming','Archived'];
@@ -802,13 +836,15 @@ async function takeChore(id){
   if(plan[id]!==me){const n=countsOf(me,t);n[kindOf(c)]++;if(!within(n,stretch(me))){toast(`At ${aN(lv)} you get ${capText(lv)}${lv<10?`, and can stretch to ${capText(lv+1)}`:''}. Swap one of yours for it instead.`);return}}
   const prevA={...plan},prevS=planSkip,next={...plan,[id]:me},sk={...planSkip,[me]:(planSkip[me]||[]).filter(x=>x!==id)};
   plan=next;planSkip=sk;render();
-  try{await savePlan(t,next,sk);toast(`${c.name} is on your list today`,()=>savePlan(t,prevA,prevS))}catch(e){fail(e)}
+  const left=timeLeft(me),over=left!==Infinity&&plannedMins(me,t,next)>left;
+  try{await savePlan(t,next,sk);toast(`${c.name} is on your list today${over?`. That’s more than the ${minTxt(left)} you have left.`:''}`,()=>savePlan(t,prevA,prevS))}catch(e){fail(e)}
 }
 // Swap: trade one of your chores for one nobody has, due today or in the next 7 days.
 function swapChoices(fromId,t){
   const from=chores.find(x=>x.id===fromId);if(!from)return [];
   const base=countsOf(me,t),caps=stretch(me);base[kindOf(from)]--;
-  const fits=c=>{const n={...base};n[kindOf(c)]++;return within(n,caps)};
+  const room=timeLeft(me)-plannedMins(me,t,plan)+minsOf(from);
+  const fits=c=>{const n={...base};n[kindOf(c)]++;return within(n,caps)&&minsOf(c)<=room};
   const rank=c=>diff(t,nextDue(c))>=0?0:1;
   return chores.filter(c=>c.id!==fromId&&!c.pending&&!c.paused&&c.name&&!doneToday(c,t)&&!PEOPLE.includes(plan[c.id])&&canHave(me,c)&&diff(nextDue(c),t)<=7&&fits(c))
     .sort((a,b)=>rank(a)-rank(b)||prioOf(a)-prioOf(b)||nextDue(a).localeCompare(nextDue(b))||a.name.localeCompare(b.name));
@@ -823,7 +859,7 @@ function openSwap(id){
   const list=swapChoices(id,t);
   $('#swapTitle').textContent=from.name;
   $('#swapNote').textContent=`Or swap it for something else. ${lv<10?`You can stretch one level above your ${lv}: ${capText(lv+1)}.`:'At a 10 you can take anything that fits.'}`;
-  $('#swapList').innerHTML=list.length?list.map(c=>{const d=diff(t,nextDue(c));const when=d>0?`${d} day${d>1?'s':''} late`:d===0?'Due today':d===-1?'Due tomorrow':'Due '+fmt(nextDue(c),{weekday:'long'});return `<li><button type="button" class="swapopt" data-swapto="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc(c.room)} · ${KIND[kindOf(c)]}${prioOf(c)<=2?' · '+PRIO[prioOf(c)-1][1]:''} · ${when}</span></button></li>`}).join(''):'<li class="empty">Nothing else is free that fits today’s energy. Anything on '+esc(other())+'’s list stays with them.</li>';
+  $('#swapList').innerHTML=list.length?list.map(c=>{const d=diff(t,nextDue(c));const when=d>0?`${d} day${d>1?'s':''} late`:d===0?'Due today':d===-1?'Due tomorrow':'Due '+fmt(nextDue(c),{weekday:'long'});return `<li><button type="button" class="swapopt" data-swapto="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc(c.room)} · ${KIND[kindOf(c)]} · ${minTxt(minsOf(c))}${prioOf(c)<=2?' · '+PRIO[prioOf(c)-1][1]:''} · ${when}</span></button></li>`}).join(''):'<li class="empty">Nothing else is free that fits today’s energy. Anything on '+esc(other())+'’s list stays with them.</li>';
   $('#swapDlg').showModal();
 }
 async function doSwap(toId){
@@ -839,8 +875,9 @@ async function doSwap(toId){
 function replacementFor(p,t,skipId){
   const lv=lvlOf(p);if(lv==null)return null;
   const sc=chores.find(x=>x.id===skipId),base=countsOf(p,t),caps=capsOf(lv);
-  if(sc&&plan[skipId]===p)base[kindOf(sc)]--;
-  const fits=c=>{const n={...base};n[kindOf(c)]++;return within(n,caps)};
+  let room=timeLeft(p)-plannedMins(p,t,plan);
+  if(sc&&plan[skipId]===p){base[kindOf(sc)]--;room+=minsOf(sc)}
+  const fits=c=>{const n={...base};n[kindOf(c)]++;return within(n,caps)&&minsOf(c)<=room&&bigOK(p,c)};
   const rank=c=>diff(t,nextDue(c))>=0?0:1;
   return chores.filter(c=>c.id!==skipId&&!c.pending&&!c.paused&&c.name&&!doneToday(c,t)&&!PEOPLE.includes(plan[c.id])&&canHave(p,c)&&!skipped(p,c.id)&&diff(nextDue(c),t)<=7&&fits(c))
     .sort((a,b)=>rank(a)-rank(b)||prioOf(a)-prioOf(b)||nextDue(a).localeCompare(nextDue(b))||a.name.localeCompare(b.name))[0]||null;
@@ -856,7 +893,7 @@ async function notNeeded(id){
     await db.collection('chores').doc(id).update({last:t,lastBy:me,lastSkip:true});
     if(planDay===t){const next={...plan,[id]:null};if(rep)next[rep.id]=owner;plan=next;render();await savePlan(t,next,planSkip)}
     const who=owner===me?'your':esc(owner||'')+'’s';
-    const msg=`${c.name}: not needed today. `+(rep?(owner===me?`Added ${rep.name} to your list instead.`:`${owner} got ${rep.name} instead.`):owner?`Nothing else that needs doing fits ${who} energy.`:'');
+    const msg=`${c.name}: not needed today. `+(rep?(owner===me?`Added ${rep.name} to your list instead.`:`${owner} got ${rep.name} instead.`):owner?`Nothing else that needs doing fits ${who} energy and time.`:'');
     toast(msg.trim(),async()=>{await db.collection('chores').doc(id).update(prev);if(planDay===t)await savePlan(t,prevA,prevS)});
   }catch(e){fail(e)}
   busy.delete(id);
@@ -869,6 +906,13 @@ async function setLevel(n){
   changingLvl=false;energy={...energy,[me]:n};render();
   try{await ref.update({[me]:n})}catch(e){try{await ref.set({...energy,[me]:n})}catch(e2){fail(e2);return}}
   if(was!==n)rebalance(was==null?null:me);
+}
+async function setTime(m){
+  if(!db||lvlOf(me)==null)return;const t=today(),ref=db.doc('energy/'+t),at=Date.now();
+  energy={...energy,t:{...(energy.t||{}),[me]:{m,at}}};render();
+  try{await ref.update({t:{[me]:{m,at}}})}catch(e){fail(e);return}
+  toast(m?`${minTxt(m)} for chores from now. Your list fits it.`:'No time limit today.');
+  rebalance(me);
 }
 function watchEnergy(){
   const t=today();if(energyDay===t)return;energyDay=t;energy={};energyLoaded=false;
@@ -898,6 +942,8 @@ function openChore(id,mode){
   $('#cEvery').value=src?String(+src.every):'7';
   $('#cWho').value=src?(src.owner||'Either'):'Either';
   $('#cPrio').value=String(src?prioOf(src):3);
+  const mv=src?minsOf(src):15;$('#cMins').innerHTML=minsOpts(mv).map(o=>`<option value="${o[0]}">${o[1]}</option>`).join('');$('#cMins').value=String(mv);
+  $('#cEff').value=String(src?eff(src):2);
   $('#cLast').value=editing&&okDate(editing.last)?editing.last:'';
   $('#cPaused').checked=!!(editing&&editing.paused);
   const direct=dlgMode==='direct';
@@ -908,7 +954,7 @@ function openChore(id,mode){
 
 $('#choreForm').addEventListener('submit',async ev=>{
   ev.preventDefault();if(!db)return;
-  const f={name:$('#cName').value.trim(),room:$('#cRoom').value,every:+$('#cEvery').value,owner:$('#cWho').value,prio:+$('#cPrio').value};
+  const f={name:$('#cName').value.trim(),room:$('#cRoom').value,every:+$('#cEvery').value,owner:$('#cWho').value,prio:+$('#cPrio').value,mins:+$('#cMins').value,effort:+$('#cEff').value};
   if(!f.name)return;
   try{
     if(dlgMode==='direct'){
@@ -967,6 +1013,7 @@ document.addEventListener('click',ev=>{
   else if(b.dataset.sad)act('sad',b.dataset.sad);
   else if(b.id==='cleanerBtn'||b.id==='cleanerBtn2')openCleaner();
   else if(b.dataset.lvl)setLevel(+b.dataset.lvl);
+  else if(b.dataset.tm)setTime(+b.dataset.tm);
   else if(b.id==='lvlChange'){changingLvl=true;renderEnergy()}
   else if(b.dataset.take)takeChore(b.dataset.take);
   else if(b.dataset.swap)openSwap(b.dataset.swap);
