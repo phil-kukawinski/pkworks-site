@@ -317,6 +317,7 @@ label.inc{justify-content:flex-start}
   <section class="sec">
     <div class="sec-h"><h2 id="listSec">Chore list</h2><button class="btn" id="toSetup">Edit chore list</button></div>
     <p class="note" id="listNote"></p>
+    <p class="note" id="cleanerHint" hidden>Have a cleaner? <button class="linkb" id="cleanerBtn2">Add their schedule</button> and a checklist will pop up the day before each visit.</p>
   </section>
   </div>
   <div class="ntf" id="ntf" aria-live="polite"></div>
@@ -374,6 +375,13 @@ dialog .disp{font-size:32px;color:var(--red)}
 .asg.none{color:var(--soft);font-style:italic}
 .pri{font-weight:700;color:var(--peri)}
 .ch.isdone{opacity:.62}
+.acts2{display:flex;flex-direction:column;align-items:stretch;flex:none}
+.acts2 .ed{min-height:40px;min-width:52px}
+.acts2:empty{display:none}
+.ch{gap:12px}
+.stamp[hidden]{display:none}
+.lvl .lvlc{padding:0;margin-top:2px;font-size:15px}
+#cleanerHint .linkb{padding:0;min-height:0}
 .ch.isdone b{text-decoration:line-through}
 .lastd{font-size:13px;color:var(--soft);margin-top:4px;flex-basis:100%}
 </style>
@@ -450,7 +458,7 @@ const band=n=>n==null?null:n<=3?'rest':n<=6?'steady':'full';
 function setWho(w){me=w;if(typeof ntfSync==='function')ntfSync();changingLvl=false;try{localStorage.setItem('who',w)}catch(e){}document.querySelectorAll('[data-who]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.who===w));render()}
 
 const nextDue=c=>okDate(c.last)?addDays(c.last,+c.every||7):today();
-const ownerTag=o=>o==='Either'||!o?'Anyone':esc(o)+' only';
+const ownerTag=o=>o==='Either'||!o?'':esc(o)+' only';
 const sinceFor=w=>{if(!seenLoaded)return Infinity;if(!(w in sinceOf))sinceOf[w]=Date.now()-864e5;return sinceOf[w]};
 const asg=(c,v)=>v!==((c&&c.owner)||'Either')?{assignedBy:me,assignedAt:Date.now(),prevOwner:(c&&c.owner)||'Either'}:{};
 const isNewToMe=c=>c.owner===me&&c.assignedBy===other()&&c.prevOwner!==me&&+c.assignedAt>sinceFor(me);
@@ -467,7 +475,7 @@ function renderEnergy(){
     return;
   }
   const ct=capText(n),txt=[{rest:'Rest day',steady:'Steady day',full:'Full-steam day'}[band(n)],ct[0].toUpperCase()+ct.slice(1)+(n>=4?`, shared with ${o}.`:'.')];
-  el.innerHTML=`<div class="lvl"><span class="num ${n<=3?'lo':''}">${n}</span><div><div class="disp">${txt[0]}</div><p>${txt[1]}</p></div><button class="btn" id="lvlChange">Change</button></div>${pal}`;
+  el.innerHTML=`<div class="lvl"><span class="num ${n<=3?'lo':''}">${n}</span><div><div class="disp">${txt[0]}</div><p>${txt[1]}</p><button class="linkb lvlc" id="lvlChange">Change my energy</button></div></div>${pal}`;
 }
 
 function item(c,mode){
@@ -478,7 +486,7 @@ function item(c,mode){
   else if(mode==='soon')when=d===-1?'Tomorrow':fmt(due,{weekday:'long'});
   else when=c.paused?'Paused':freqName(c.every)+(okDate(c.last)?` · last ${fmt(c.last)}${c.lastBy?' by '+esc(c.lastBy):''}`:'');
   const tick=(mode==='all'||mode==='done')?'':`<button class="tick" data-done="${esc(c.id)}" aria-label="Mark ${esc(c.name)} done">${TICK}</button>`;
-  return `<li class="ch ${['today','mine','house'].includes(mode)&&d>0?'late':''} ${mode==='done'?'isdone':''} ${c.paused?'paused':''}" data-id="${esc(c.id)}">${tick}<div class="ct"><b>${esc(c.name)}</b><span class="meta">${mode!=='all'?`<span class="chip">${esc(c.room)}</span>`:''}${isNewToMe(c)?`<span class="newtag">New from ${esc(other())}</span>`:''}${mode==='house'?`<span class="asg ${plan[c.id]===me?'me':PEOPLE.includes(plan[c.id])?'':'none'}">${plan[c.id]===me?'Yours':PEOPLE.includes(plan[c.id])?esc(plan[c.id])+'’s':'Nobody yet'}</span>`:`<span class="who-t">${ownerTag(c.owner)}</span>`}${mode!=='all'?`<span class="eff">${KIND[kindOf(c)]}</span>`:''}${prioOf(c)<=2?`<span class="pri">${PRIO[prioOf(c)-1][1]}</span>`:''}<span>${when}</span></span></div>${mode==='mine'?`<button class="ed sw" data-swap="${esc(c.id)}" aria-label="Swap ${esc(c.name)} for something else">Swap</button>`:mode==='house'&&!PEOPLE.includes(plan[c.id])&&lvlOf(me)!=null&&canHave(me,c)?`<button class="ed sw" data-take="${esc(c.id)}" aria-label="Put ${esc(c.name)} on my list">Take</button>`:''}<button class="ed" data-edit="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">Edit</button></li>`;
+  return `<li class="ch ${['today','mine','house'].includes(mode)&&d>0?'late':''} ${mode==='done'?'isdone':''} ${c.paused?'paused':''}" data-id="${esc(c.id)}">${tick}<div class="ct"><b>${esc(c.name)}</b><span class="meta">${mode!=='all'?`<span class="chip">${esc(c.room)}</span>`:''}${isNewToMe(c)?`<span class="newtag">New from ${esc(other())}</span>`:''}${mode==='house'?`<span class="asg ${plan[c.id]===me?'me':PEOPLE.includes(plan[c.id])?'':'none'}">${plan[c.id]===me?'Yours':PEOPLE.includes(plan[c.id])?esc(plan[c.id])+'’s':'Nobody yet'}</span>`:ownerTag(c.owner)?`<span class="who-t">${ownerTag(c.owner)}</span>`:''}${mode!=='all'?`<span class="eff">${KIND[kindOf(c)]}</span>`:''}${prioOf(c)<=2?`<span class="pri">${PRIO[prioOf(c)-1][1]}</span>`:''}<span>${when}</span></span></div><div class="acts2">${mode==='mine'?`<button class="ed sw" data-swap="${esc(c.id)}" aria-label="Swap ${esc(c.name)} for something else">Swap</button>`:mode==='house'&&!PEOPLE.includes(plan[c.id])&&lvlOf(me)!=null&&canHave(me,c)?`<button class="ed sw" data-take="${esc(c.id)}" aria-label="Put ${esc(c.name)} on my list">Take</button>`:''}${mode==='house'||mode==='done'?'':`<button class="ed" data-edit="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">Edit</button>`}</div></li>`;
 }
 
 function cleanerInfo(){
@@ -491,7 +499,8 @@ function cleanerInfo(){
 
 function renderCleaner(){
   const el=$('#cleaner'),ci=cleanerInfo();
-  if(!ci){el.innerHTML=`<div class="row"><div><div class="disp">Cleaner day</div><p>Add your cleaner's schedule and a checklist will pop up the day before each visit.</p></div><button class="btn" id="cleanerBtn">Set schedule</button></div>`;return}
+  el.hidden=!ci;$('#cleanerHint').hidden=!!ci;
+  if(!ci){el.innerHTML='';return}
   const head=ci.days===0?'Cleaner comes today':ci.days===1?'Cleaner comes tomorrow':`Cleaner comes ${fmt(ci.next,{weekday:'long'})}`;
   const sub=ci.days>1?`${fmt(ci.next,{month:'long',day:'numeric'})} · ${ci.days} days away`:`${ci.done.length} of ${ci.pre.length} ready`;
   const items=ci.pre.map((p,i)=>{const on=ci.done.includes(i);return `<li><label class="${on?'ok':''}"><input type="checkbox" data-pre="${i}" ${on?'checked':''}><span>${esc(p)}</span></label></li>`}).join('');
@@ -665,9 +674,28 @@ async function rebalance(changed){
     if(who&&((changed&&who===changed&&!stale)||(!c||c.paused||c.pending))){cur[id]=null;upd[id]=null}
   }
   for(const [id,who] of Object.entries(allocate(t,cur)))if(lvlOf(who)!=null){cur[id]=who;upd[id]=who}
+  evenOut(t,cur,upd);
   if(!Object.keys(upd).length)return;
   plan=cur;render();
   try{await savePlan(t,cur,planSkip)}catch(e){}
+}
+// Someone on "all" for a group shares it: if the other person is below what their energy promises
+// and the "all" person has more than them, move chores over (lowest priority first).
+function evenOut(t,cur,upd){
+  const caps={},cnt={};
+  for(const p of PEOPLE){caps[p]=capsOf(lvlOf(p)??5);cnt[p]={d:0,w:0,m:0}}
+  for(const c of chores){if(c.paused||c.pending||!c.name)continue;const p=doneToday(c,t)?c.lastBy:cur[c.id];if(PEOPLE.includes(p))cnt[p][kindOf(c)]++}
+  for(const p of PEOPLE){
+    if(lvlOf(p)==null)continue;
+    const q=PEOPLE.find(x=>x!==p);
+    for(const k of ['d','w','m']){
+      while(cnt[p][k]<caps[p][k]&&caps[q][k]>=ALL&&cnt[q][k]>cnt[p][k]+1){
+        const c=dueToday(t).filter(c=>cur[c.id]===q&&kindOf(c)===k&&canHave(p,c)&&!skipped(p,c.id)).sort(priority(t)).pop();
+        if(!c)break;
+        cur[c.id]=p;upd[c.id]=p;cnt[p][k]++;cnt[q][k]--;
+      }
+    }
+  }
 }
 function queueBalance(){clearTimeout(balT);balT=setTimeout(()=>{if(PEOPLE.some(p=>lvlOf(p)!=null))rebalance(null)},1200)}
 function watchPlan(){
@@ -893,7 +921,7 @@ document.addEventListener('click',ev=>{
   else if(b.dataset.wd)act('wd',b.dataset.wd);
   else if(b.dataset.srm)act('srm',b.dataset.srm);
   else if(b.dataset.sad)act('sad',b.dataset.sad);
-  else if(b.id==='cleanerBtn')openCleaner();
+  else if(b.id==='cleanerBtn'||b.id==='cleanerBtn2')openCleaner();
   else if(b.dataset.lvl)setLevel(+b.dataset.lvl);
   else if(b.id==='lvlChange'){changingLvl=true;renderEnergy()}
   else if(b.dataset.take)takeChore(b.dataset.take);

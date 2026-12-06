@@ -47,7 +47,7 @@ Each day, each person checks in with their energy (1 to 10), and Meter Maids spl
   | 8–9 | all daily and weekly tasks and 1 monthly |
   | 10 | all daily and weekly tasks and 2 monthly |
 
-  "All" is shared between you: if you're both at 4 or more, the daily tasks are split, never doubled. Chores checked off today count toward whoever did them.
+  "All" is shared between you: if you're both at 4 or more, the daily tasks are split, never doubled. If one of you checks in low after the other has taken "all", chores move over (lowest priority first) until the low check-in has what their energy promises. Chores checked off today count toward whoever did them.
 - **Priority.** Each chore has a priority (top, high, normal, low), set on the chore list page or in the chore editor. Higher priority chores are handed out first, then the most overdue.
 - **One person only.** A chore set to "Lauren only" or "Phil only" is only ever on that person's list. If it doesn't fit their energy that day, it waits.
 - **No doubles.** The split is saved for the day (`plan/<date>` in the data), so each chore is on one list at most. Someone who hasn't checked in yet is counted at a 5 so their share is held for them; nothing is put on their list until they check in.
