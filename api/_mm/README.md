@@ -52,7 +52,8 @@ Each day, each person checks in with their energy (1 to 10), and Meter Maids spl
 - **One person only.** A chore set to "Lauren only" or "Phil only" is only ever on that person's list. If it doesn't fit their energy that day, it waits.
 - **No doubles.** The split is saved for the day (`plan/<date>` in the data), so each chore is on one list at most. Someone who hasn't checked in yet is counted at a 5 so their share is held for them; nothing is put on their list until they check in.
 - **Done means done.** A chore checked off today isn't handed out again until it's next due by its schedule (a daily chore, the next calendar day).
-- **Household today** lists everything due today: whose list it's on, who checked it off, and anything nobody has yet. Anyone can check anything off.
+- **The Today list has tabs:** All (everything due today, with whose list each is on), Phil, Lauren, Unassigned (nobody has it yet), Completed (checked off today, and by whom), Upcoming (the next 7 days) and Archived (chores taken out of rotation, with Restore). It opens on your own name. Anyone can check anything off.
+- **Archive** a chore from its Edit sheet to stop it coming up; restore it from the Archived tab.
 - **Changing your energy** takes back your unfinished chores and splits them again.
 - **Swap** (on each of your chores) trades it for a chore nobody has, due today or in the next 7 days. The one you swapped out isn't handed back to you that day; it can go to the other person. **Take** (on chores nobody has) adds one to your list. Either way you can stretch one energy level higher: at a 4, you could take 1 weekly chore.
 - The chore list page shows when each chore was last done, and by whom.

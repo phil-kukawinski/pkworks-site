@@ -252,16 +252,9 @@ main.wrap{padding-bottom:96px}
   <section class="sec">
     <div class="sec-h"><h2 id="todaySec">Today</h2><span id="todayCount"></span></div>
     <p class="note" id="planNote"></p>
-    <ul class="list" id="todayList"><li class="empty">Loading your chores…</li></ul>
-    <div class="house" id="houseBox" hidden>
-      <div class="house-h"><div class="disp">Household today</div><span id="houseSum"></span></div>
-      <p class="note" id="houseNote"></p>
-      <ul class="list" id="houseList"></ul>
-    </div>
-  </section>
-  <section class="sec soon">
-    <div class="sec-h"><h2 id="soonSec">Coming up</h2><span>Next 7 days</span></div>
-    <ul class="list" id="soonList"></ul>
+    <div class="ftabs" id="ftabs" role="tablist" aria-label="Show chores"></div>
+    <p class="note" id="tabNote" hidden></p>
+    <ul class="list" id="todayList" role="tabpanel"><li class="empty">Loading your chores…</li></ul>
   </section>
 
 <style>
@@ -322,7 +315,7 @@ label.inc{justify-content:flex-start}
   </div>
   <div class="ntf" id="ntf" aria-live="polite"></div>
 </main>
-<nav class="tabs" id="tabs" hidden aria-label="Jump to"><button data-jump="todaySec">Today</button><button data-jump="soonSec">Coming up</button><button data-jump="weekSec">Week</button><button data-jump="listSec">Chores</button></nav>
+<nav class="tabs" id="tabs" hidden aria-label="Jump to"><button data-jump="todaySec">Today</button><button data-jump="weekSec">Week</button><button data-jump="listSec">Chores</button></nav>
 
 <style>
 dialog{border:0;border-radius:20px;padding:0;width:min(520px,calc(100vw - 24px));background:var(--card);color:var(--ink);box-shadow:0 20px 60px #3f1a1055}
@@ -337,7 +330,7 @@ dialog form{padding:20px max(16px,env(safe-area-inset-left,0px)) calc(16px + env
 }
 .tabs{display:none}
 @media(max-width:600px){
-.tabs:not([hidden]){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:4;background:color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-top:1.5px solid var(--line);padding:4px max(8px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px))}
+.tabs:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:4;background:color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-top:1.5px solid var(--line);padding:4px max(8px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px))}
 .tabs button{border:0;background:transparent;min-height:48px;font-weight:600;font-size:13px;color:var(--soft);border-radius:12px}
 .tabs button[aria-current=true]{color:var(--red)}
 body:has(.tabs:not([hidden])){--navh:60px}
@@ -375,6 +368,13 @@ dialog .disp{font-size:32px;color:var(--red)}
 .asg.none{color:var(--soft);font-style:italic}
 .pri{font-weight:700;color:var(--peri)}
 .ch.isdone{opacity:.62}
+.ftabs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 4px;margin:0 0 12px;-webkit-overflow-scrolling:touch}
+.ftabs::-webkit-scrollbar{display:none}
+.ftab{flex:none;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:0 14px;min-height:40px;font-weight:600;font-size:15px}
+.ftab i{font-style:normal;font-weight:700;margin-left:7px;color:var(--soft);font-size:13px}
+.ftab[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ftab[aria-selected=true] i{color:inherit;opacity:.75}
+#tabNote{margin-top:-4px}
 .acts2{display:flex;flex-direction:column;align-items:stretch;flex:none}
 .acts2 .ed{min-height:40px;min-width:52px}
 .acts2:empty{display:none}
@@ -397,7 +397,7 @@ dialog .disp{font-size:32px;color:var(--red)}
     <label class="f" id="lastWrap">Last done<input type="date" id="cLast"><small>Leave blank if it's due now</small></label>
   </div>
   <label class="f">Priority<select id="cPrio"><option value="1">Top priority</option><option value="2">High</option><option value="3">Normal</option><option value="4">Low</option></select><small>Higher priority chores come up first.</small></label>
-  <label class="chk" id="pausedWrap"><input type="checkbox" id="cPaused"> Pause this chore for now</label>
+  <label class="chk" id="pausedWrap"><input type="checkbox" id="cPaused"> Archive this chore (it stops coming up until you restore it)</label>
   <div class="acts">
     <button type="button" class="btn del" id="cDel">Delete</button>
     <button type="button" class="btn" data-close>Cancel</button>
@@ -448,14 +448,14 @@ let me='Lauren';try{me=localStorage.getItem('who')||'Lauren'}catch(e){}
 let db=null,chores=[],settings=null,logs=[],loaded=false,editing=null,busy=new Set(),readOnly=false,pruned=false;
 let energy={},energyDay=null,energyUnsub=null,changingLvl=false,energyLoaded=false;
 let sinceOf={},seenLoaded=false,lastHide=0;
-let plan={},planSkip={},planDay=null,planUnsub=null,planLoaded=false,balT=null,pendingLvl=0,swapFrom=null;
+let curTab=null,plan={},planSkip={},planDay=null,planUnsub=null,planLoaded=false,balT=null,pendingLvl=0,swapFrom=null;
 const EFF={1:'Easy',2:'Medium',3:'Big'};
 const eff=c=>[1,2,3].includes(+c.effort)?+c.effort:2;
 const other=()=>me==='Lauren'?'Phil':'Lauren';
 const lvlOf=w=>{const n=+energy[w];return n>=1&&n<=10?n:null};
 const band=n=>n==null?null:n<=3?'rest':n<=6?'steady':'full';
 
-function setWho(w){me=w;if(typeof ntfSync==='function')ntfSync();changingLvl=false;try{localStorage.setItem('who',w)}catch(e){}document.querySelectorAll('[data-who]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.who===w));render()}
+function setWho(w){me=w;curTab=null;if(typeof ntfSync==='function')ntfSync();changingLvl=false;try{localStorage.setItem('who',w)}catch(e){}document.querySelectorAll('[data-who]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.who===w));render()}
 
 const nextDue=c=>okDate(c.last)?addDays(c.last,+c.every||7):today();
 const ownerTag=o=>o==='Either'||!o?'':esc(o)+' only';
@@ -468,7 +468,7 @@ function renderEnergy(){
   const el=$('#energy'),n=lvlOf(me),o=other(),on=lvlOf(o);
   if(!energyLoaded){el.innerHTML='<p class="wait">Loading today…</p>';return}
   const pb=on==null?'':band(on);
-  const pt=on==null?`<b>${o}</b> hasn't checked in yet today.`:`<b>${o}</b> is at a <b>${on}</b> today: ${pb==='rest'?'a rest day, so go easy on them.':pb==='steady'?'a steady day.':'a full-steam day.'}`;
+  const pt=on==null?`<b>${o}</b> hasn't checked in yet today.`:`<b>${o}</b> is at ${on===8?'an':'a'} <b>${on}</b> today: ${pb==='rest'?'a rest day, so go easy on them.':pb==='steady'?'a steady day.':'a full-steam day.'}`;
   const pal=`<div class="pals"><span class="pn ${on==null?'none':on<=3?'lo':''}">${on==null?'?':on}</span><span>${pt}</span></div>`;
   if(n==null||changingLvl){
     el.innerHTML=`<div class="disp">How's your energy today, ${esc(me)}?</div><p>${n==null?'Check in first, then your chores will appear. A low day gets just the basics.':'Pick a new number and your list will update.'}</p><div class="scale" role="group" aria-label="Energy from 1 to 10">${[1,2,3,4,5,6,7,8,9,10].map(i=>`<button data-lvl="${i}" aria-pressed="${i===n}">${i}</button>`).join('')}</div><div class="scale-k"><span>Running on empty</span><span>Ready for anything</span></div>${pal}`;
@@ -484,9 +484,10 @@ function item(c,mode){
   if(mode==='done')when=`Done${c.lastBy?' by '+esc(c.lastBy):''}`;
   else if(mode==='today'||mode==='mine'||mode==='house')when=d<0?(d===-1?'Early: due tomorrow':'Early: due '+fmt(due,{weekday:'short'})):d>0?`<span class="late-t">${d} day${d>1?'s':''} late</span>`:'Due today';
   else if(mode==='soon')when=d===-1?'Tomorrow':fmt(due,{weekday:'long'});
-  else when=c.paused?'Paused':freqName(c.every)+(okDate(c.last)?` · last ${fmt(c.last)}${c.lastBy?' by '+esc(c.lastBy):''}`:'');
-  const tick=(mode==='all'||mode==='done')?'':`<button class="tick" data-done="${esc(c.id)}" aria-label="Mark ${esc(c.name)} done">${TICK}</button>`;
-  return `<li class="ch ${['today','mine','house'].includes(mode)&&d>0?'late':''} ${mode==='done'?'isdone':''} ${c.paused?'paused':''}" data-id="${esc(c.id)}">${tick}<div class="ct"><b>${esc(c.name)}</b><span class="meta">${mode!=='all'?`<span class="chip">${esc(c.room)}</span>`:''}${isNewToMe(c)?`<span class="newtag">New from ${esc(other())}</span>`:''}${mode==='house'?`<span class="asg ${plan[c.id]===me?'me':PEOPLE.includes(plan[c.id])?'':'none'}">${plan[c.id]===me?'Yours':PEOPLE.includes(plan[c.id])?esc(plan[c.id])+'’s':'Nobody yet'}</span>`:ownerTag(c.owner)?`<span class="who-t">${ownerTag(c.owner)}</span>`:''}${mode!=='all'?`<span class="eff">${KIND[kindOf(c)]}</span>`:''}${prioOf(c)<=2?`<span class="pri">${PRIO[prioOf(c)-1][1]}</span>`:''}<span>${when}</span></span></div><div class="acts2">${mode==='mine'?`<button class="ed sw" data-swap="${esc(c.id)}" aria-label="Swap ${esc(c.name)} for something else">Swap</button>`:mode==='house'&&!PEOPLE.includes(plan[c.id])&&lvlOf(me)!=null&&canHave(me,c)?`<button class="ed sw" data-take="${esc(c.id)}" aria-label="Put ${esc(c.name)} on my list">Take</button>`:''}${mode==='house'||mode==='done'?'':`<button class="ed" data-edit="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">Edit</button>`}</div></li>`;
+  else if(mode==='archived')when=okDate(c.last)?`Last done ${fmt(c.last)}`:'Archived';
+  else when=c.paused?'Archived':freqName(c.every)+(okDate(c.last)?` · last ${fmt(c.last)}${c.lastBy?' by '+esc(c.lastBy):''}`:'');
+  const tick=(mode==='all'||mode==='done'||mode==='archived')?'':`<button class="tick" data-done="${esc(c.id)}" aria-label="Mark ${esc(c.name)} done">${TICK}</button>`;
+  return `<li class="ch ${['today','mine','house'].includes(mode)&&d>0?'late':''} ${mode==='done'?'isdone':''} ${c.paused?'paused':''}" data-id="${esc(c.id)}">${tick}<div class="ct"><b>${esc(c.name)}</b><span class="meta">${mode!=='all'?`<span class="chip">${esc(c.room)}</span>`:''}${isNewToMe(c)?`<span class="newtag">New from ${esc(other())}</span>`:''}${mode==='house'?`<span class="asg ${plan[c.id]===me?'me':PEOPLE.includes(plan[c.id])?'':'none'}">${plan[c.id]===me?'Yours':PEOPLE.includes(plan[c.id])?esc(plan[c.id])+'’s':'Nobody yet'}</span>`:ownerTag(c.owner)?`<span class="who-t">${ownerTag(c.owner)}</span>`:''}${mode!=='all'?`<span class="eff">${KIND[kindOf(c)]}</span>`:''}${prioOf(c)<=2?`<span class="pri">${PRIO[prioOf(c)-1][1]}</span>`:''}<span>${when}</span></span></div><div class="acts2">${mode==='mine'?`<button class="ed sw" data-swap="${esc(c.id)}" aria-label="Swap ${esc(c.name)} for something else">Swap</button>`:mode==='house'&&!PEOPLE.includes(plan[c.id])&&lvlOf(me)!=null&&canHave(me,c)?`<button class="ed sw" data-take="${esc(c.id)}" aria-label="Put ${esc(c.name)} on my list">Take</button>`:''}${mode==='archived'?`<button class="ed sw" data-restore="${esc(c.id)}" aria-label="Restore ${esc(c.name)}">Restore</button>`:''}${mode==='house'||mode==='done'?'':`<button class="ed" data-edit="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">Edit</button>`}</div></li>`;
 }
 
 function cleanerInfo(){
@@ -528,7 +529,7 @@ let household=null,hhLoaded=false,dlgMode='direct';
 function sel(f,id,opts,val,dis){return `<select data-f="${f}" data-id="${esc(id)}" aria-label="${f==='every'?'How often':f==='prio'?'Priority':'Whose job'}" ${dis}>${opts.map(o=>`<option value="${esc(o[0])}" ${String(o[0])===String(val)?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`}
 
 function lastDone(c){
-  if(c.paused)return 'Paused';
+  if(c.paused)return 'Archived';
   if(!okDate(c.last))return 'Not checked off yet';
   const d=diff(today(),c.last),ago=d<=0?'today':d===1?'yesterday':d+' days ago';
   return `Last done ${fmt(c.last)} (${ago})${c.lastBy?' by '+esc(c.lastBy):''}`;
@@ -631,6 +632,7 @@ const ALL=999;
 const kindOf=c=>{const e=+c.every||7;return e<7?'d':e<30?'w':'m'};
 const KIND={d:'Daily',w:'Weekly',m:'Monthly'};
 const capsOf=n=>n<=2?{d:3,w:0,m:0}:n===3?{d:4,w:0,m:0}:n===4?{d:ALL,w:0,m:0}:n===5?{d:ALL,w:1,m:0}:n===6?{d:ALL,w:2,m:0}:n===7?{d:ALL,w:ALL,m:0}:n<=9?{d:ALL,w:ALL,m:1}:{d:ALL,w:ALL,m:2};
+const aN=n=>(n===8?'an ':'a ')+n;
 const capText=n=>n<=2?'3 daily tasks, the bare minimum':n===3?'4 daily tasks':n===4?'all daily tasks':n===5?'all daily tasks and 1 weekly':n===6?'all daily tasks and 2 weekly':n===7?'all daily and weekly tasks':n<=9?'all daily and weekly tasks and 1 monthly':'all daily and weekly tasks and 2 monthly';
 const PRIO=[[1,'Top priority'],[2,'High'],[3,'Normal'],[4,'Low']];
 const prioOf=c=>[1,2,3,4].includes(+c.prio)?+c.prio:3;
@@ -733,18 +735,26 @@ function render(){
   const open=[...dueToday(t),...chores.filter(c=>!c.pending&&!c.paused&&c.name&&!doneToday(c,t)&&diff(t,nextDue(c))<0&&PEOPLE.includes(plan[c.id]))];
   const picks=open.filter(c=>plan[c.id]===me).sort(pr),theirs=open.filter(c=>plan[c.id]===o),rest=open.filter(c=>!PEOPLE.includes(plan[c.id]));
   const doneList=active.filter(c=>doneToday(c,t)).sort((a,b)=>a.name.localeCompare(b.name));
-  let note=n==null?'':`At a ${n} you get ${capText(n)}${n>=4?`, shared with ${o}`:''}.`;
-  note+=on==null?` ${o} hasn’t checked in yet, so some chores are being held for them.`:` ${o} is at a ${on} with ${theirs.length} on their list.`;
+  let note=n==null?'':`At ${aN(n)} you get ${capText(n)}${n>=4?`, shared with ${o}`:''}.`;
+  note+=on==null?` ${o} hasn’t checked in yet, so some chores are being held for them.`:` ${o} is at ${aN(on)} with ${theirs.length} on their list.`;
   $('#planNote').textContent=planLoaded&&(open.length||doneList.length)?note:'';
   $('#todayCount').textContent=picks.length?`${picks.length} for you`:'';
-  $('#todayList').innerHTML=!planLoaded?'<li class="empty">Splitting today’s chores…</li>':picks.length?picks.map(c=>item(c,'mine')).join(''):`<li class="empty"><div class="disp">${open.length?'Nothing on your list':'All caught up!'}</div>${!live.length?'Add chores from the chore list below.':open.length?'Everything due today is on '+esc(o)+'’s list or waiting below.':'Nothing else is due today. Go put your feet up.'}</li>`;
-  const house=[...[...open].sort(pr),...doneList];
-  $('#houseBox').hidden=!planLoaded||!house.length;
-  $('#houseSum').textContent=`${doneList.length} of ${house.length} done`;
-  $('#houseNote').textContent=(rest.length?(on==null?`“Nobody yet” chores are held for ${o} until they check in, or didn’t fit today’s energy. `:'“Nobody yet” chores didn’t fit either of your energy today. '):'')+'Anyone can check anything off.';
-  $('#houseList').innerHTML=house.map(c=>item(c,doneToday(c,t)?'done':'house')).join('');
+  const archived=chores.filter(c=>!c.pending&&c.paused&&c.name).sort((a,b)=>a.name.localeCompare(b.name));
+  const lists={All:[...[...open].sort(pr),...doneList],[me]:picks,[o]:[...theirs].sort(pr),Unassigned:[...rest].sort(pr),Completed:doneList,Upcoming:soon,Archived:archived};
+  const TABS=['All','Phil','Lauren','Unassigned','Completed','Upcoming','Archived'];
+  const tab=TABS.includes(curTab)?curTab:me;
+  $('#ftabs').innerHTML=TABS.map(k=>`<button class="ftab" role="tab" data-ftab="${k}" aria-selected="${k===tab}">${k}<i>${lists[k].length}</i></button>`).join('');
+  const modeOf=c=>tab===me?'mine':tab===o?'today':tab==='Completed'||(tab==='All'&&doneToday(c,t))?'done':tab==='Upcoming'?'soon':tab==='Archived'?'archived':'house';
+  const heldNote=rest.length?(on==null?`“Nobody yet” chores are held for ${o} until they check in, or didn’t fit today’s energy. `:'“Nobody yet” chores didn’t fit either of your energy today. '):'';
+  const tnote={All:heldNote+'Anyone can check anything off.',Unassigned:heldNote+'Take one to put it on your list.',[o]:`Anyone can check anything off.`,Upcoming:'The next 7 days. Check one off early if you get to it.',Archived:'Archived chores don’t come up until you restore them.'}[tab]||'';
+  $('#tabNote').textContent=tnote;$('#tabNote').hidden=!tnote||!lists[tab].length;
+  const empty={
+    [me]:`<div class="disp">${open.length?'Nothing on your list':'All caught up!'}</div>${!live.length?'Add chores from the chore list below.':open.length?'Everything due today is on '+esc(o)+'’s list or unassigned.':'Nothing else is due today. Go put your feet up.'}`,
+    [o]:on==null?`${esc(o)} hasn’t checked in yet today.`:`Nothing on ${esc(o)}’s list right now.`,
+    All:'Nothing is due today.',Unassigned:'Everything due today is on someone’s list.',Completed:'Nothing checked off yet today.',
+    Upcoming:'Nothing scheduled in the next 7 days.',Archived:'No archived chores. To stop a chore coming up, open it and archive it.'}[tab];
+  $('#todayList').innerHTML=!planLoaded?'<li class="empty">Splitting today’s chores…</li>':lists[tab].length?lists[tab].map(c=>item(c,modeOf(c))).join(''):`<li class="empty">${empty}</li>`;
   if(planLoaded&&rest.length&&PEOPLE.some(p=>lvlOf(p)!=null))queueBalance();
-  $('#soonList').innerHTML=soon.length?soon.map(c=>item(c,'soon')).join(''):'<li class="empty">Nothing scheduled this week.</li>';
   const week=Date.now()-7*864e5,cnt={Lauren:0,Phil:0};
   logs.forEach(l=>{if(+l.at>=week&&cnt[l.by]!=null)cnt[l.by]++});
   const mx=Math.max(1,cnt.Lauren,cnt.Phil);
@@ -786,7 +796,7 @@ async function takeChore(id){
   const lv=lvlOf(me);
   if(lv==null){toast('Check in your energy first.');return}
   if(!canHave(me,c)){toast(`${c.name} is ${c.owner}’s job only.`);return}
-  if(plan[id]!==me){const n=countsOf(me,t);n[kindOf(c)]++;if(!within(n,stretch(me))){toast(`At a ${lv} you get ${capText(lv)}${lv<10?`, and can stretch to ${capText(lv+1)}`:''}. Swap one of yours for it instead.`);return}}
+  if(plan[id]!==me){const n=countsOf(me,t);n[kindOf(c)]++;if(!within(n,stretch(me))){toast(`At ${aN(lv)} you get ${capText(lv)}${lv<10?`, and can stretch to ${capText(lv+1)}`:''}. Swap one of yours for it instead.`);return}}
   const prevA={...plan},prevS=planSkip,next={...plan,[id]:me},sk={...planSkip,[me]:(planSkip[me]||[]).filter(x=>x!==id)};
   plan=next;planSkip=sk;render();
   try{await savePlan(t,next,sk);toast(`${c.name} is on your list today`,()=>savePlan(t,prevA,prevS))}catch(e){fail(e)}
@@ -799,6 +809,10 @@ function swapChoices(fromId,t){
   const rank=c=>diff(t,nextDue(c))>=0?0:1;
   return chores.filter(c=>c.id!==fromId&&!c.pending&&!c.paused&&c.name&&!doneToday(c,t)&&!PEOPLE.includes(plan[c.id])&&canHave(me,c)&&diff(nextDue(c),t)<=7&&fits(c))
     .sort((a,b)=>rank(a)-rank(b)||prioOf(a)-prioOf(b)||nextDue(a).localeCompare(nextDue(b))||a.name.localeCompare(b.name));
+}
+async function restoreChore(id){
+  const c=chores.find(x=>x.id===id);if(!c||!db)return;
+  try{await db.collection('chores').doc(id).update({paused:false});toast(`${c.name} is back in the rotation`,()=>db.collection('chores').doc(id).update({paused:true}))}catch(e){fail(e)}
 }
 function openSwap(id){
   const from=chores.find(x=>x.id===id),t=today(),lv=lvlOf(me);if(!from||lv==null)return;
@@ -926,6 +940,8 @@ document.addEventListener('click',ev=>{
   else if(b.id==='lvlChange'){changingLvl=true;renderEnergy()}
   else if(b.dataset.take)takeChore(b.dataset.take);
   else if(b.dataset.swap)openSwap(b.dataset.swap);
+  else if(b.dataset.ftab){curTab=b.dataset.ftab;render();const ft=document.querySelector(`[data-ftab="${curTab}"]`);if(ft)ft.scrollIntoView({block:'nearest',inline:'nearest'})}
+  else if(b.dataset.restore)restoreChore(b.dataset.restore);
   else if(b.dataset.swapto)doSwap(b.dataset.swapto);
   else if(b.id==='ntfOn')ntfOn();
   else if(b.id==='ntfOff')ntfOff();
@@ -942,7 +958,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='hidden'){lastHide=Date.now();markSeen()}
   else if(lastHide&&Date.now()-lastHide>10*6e4&&seenLoaded){sinceOf[me]=lastHide;render()}
 });
-['todaySec','soonSec','weekSec','listSec'].forEach(id=>{const h=document.getElementById(id),s=h&&h.closest('section');if(s)navIO.observe(s)});
+['todaySec','weekSec','listSec'].forEach(id=>{const h=document.getElementById(id),s=h&&h.closest('section');if(s)navIO.observe(s)});
 
 // Notifications on this device (web push; the server fills in its public key).
 const PUSHKEY='__VAPID_PUBLIC_KEY__';
