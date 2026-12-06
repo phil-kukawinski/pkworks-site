@@ -6,7 +6,7 @@ It has its own database (a Supabase project used only by Meter Maids) and its ow
 
 ## Files
 
-- `api/meter-maids.js`: the server. It shows the password page or the app, saves and loads the data, sends notifications, and sends the morning reminder.
+- `api/meter-maids.js`: the server. It shows the password page or the app, saves and loads the data, sends notifications, and sends the morning reminder and the emails.
 - `api/_mm/app.html`: the app itself (layout, styles and logic). Edit this file to change the app. Files in `api/_mm/` are not served to the public; the server sends this one only after sign-in.
 - `api/_mm/schema.sql`: the database setup. Run it once in the Supabase SQL editor.
 - `meter-maids/`: the icons and the home-screen manifest (public, no data in them).
@@ -25,9 +25,24 @@ It has its own database (a Supabase project used only by Meter Maids) and its ow
 | `CRON_SECRET` | Lets Vercel's daily job send the reminders. |
 | `MM_RESEND_API_KEY` | A Resend API key made just for Meter Maids (not SignalDesk's). |
 | `MM_EMAIL_FROM` | The sender, for example `Meter Maids <meter-maids@pkworks.co>`. The domain must be verified in Resend. |
-| `MM_EMAIL_LAUREN`, `MM_EMAIL_PHIL` | Where each person's weekly email goes. |
+| `MM_EMAIL_LAUREN`, `MM_EMAIL_PHIL` | Where each person's morning and weekly emails go. |
 
 Redeploy after changing a setting.
+
+## The daily split
+
+Each day, each person checks in with their energy (1 to 10), and Meter Maids splits the chores that are due between the two of them.
+
+- **Budget.** Energy 1 to 6 gives that many points; 7, 8, 9 and 10 give 8, 10, 12 and 14. Easy chores cost 1, medium 2, big 3. A rest day (1 to 3) gets at most 3 easy chores. A steady day (4 to 6) gets easy and medium ones. A full-steam day (7 to 10) can get anything.
+- **Order.** The most overdue chores are handed out first. A chore that belongs to one person goes to them if it fits, otherwise to the other person. A chore for either of you goes to whoever has more room left.
+- **No doubles.** The split is saved for the day (`plan/<date>` in the data), so each chore is on one list at most, and both phones show the same lists. Someone who hasn't checked in yet is counted at a 5 so their share is held for them, but nothing is put on their list until they check in.
+- **Done means done.** A chore checked off today goes to "Done today", counts against the budget of whoever did it, and isn't handed out again. It comes back when it's next due by its schedule (a daily chore, the next calendar day).
+- **Changing your energy** takes back your unfinished chores and splits them again. Taking a chore yourself puts it on your list.
+- Anything that doesn't fit either budget is listed under "Not on anyone's list today", where either of you can take it.
+
+## Morning email
+
+At 8 am Eastern, each person who hasn't checked in yet gets an email asking how their energy is, with buttons 1 to 10. A button opens Meter Maids and checks them in at that number (after the household password, if that device isn't signed in). It says how many chores are due and whether the other person has checked in. Each person can turn theirs off in the Notifications card at the bottom of the app.
 
 ## Notifications
 
@@ -35,7 +50,7 @@ Each person turns them on per device from the Notifications card at the bottom o
 
 - a chore is given to you, or the other person takes one of yours
 - the other person checks something off
-- the morning reminder (what's due, what's late, the cleaner coming tomorrow)
+- the morning reminder to check in, if you haven't yet (how many chores are due, the cleaner coming)
 - your turn to review the chore list
 
 ## Weekly email
@@ -47,3 +62,4 @@ Every Saturday at 8 am Eastern, each person gets their own email: last week's ch
 - 10 wrong passwords in 15 minutes locks sign-in for the rest of those 15 minutes, for everyone.
 - Signed-in devices stay signed in for 400 days, or until "Sign out of Meter Maids" at the bottom of the app.
 - Supabase pauses free projects after a week with no activity. Daily use and the morning reminder keep it awake.
+- Check-in links in the email only carry a name and a number; anything else in the link is dropped at sign-in.

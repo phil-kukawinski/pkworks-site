@@ -74,8 +74,10 @@ function samePassword(given) {
   return crypto.timingSafeEqual(a, b);
 }
 
+// Only the check-in link's own query survives sign-in.
+const safeNext = q => { const m = String(q || '').match(/^\?who=(Lauren|Phil)&energy=(10|[1-9])$/); return m ? m[0] : ''; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function loginPage(message) {
+function loginPage(message, next) {
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -103,7 +105,7 @@ input{font:inherit;font-size:16px;color:inherit;border:2px solid var(--line);bac
 button{font:inherit;font-weight:600;border:0;border-radius:999px;min-height:48px;background:var(--red);color:#fffaf6;cursor:pointer}
 :focus-visible{outline:3px solid #a5853a;outline-offset:2px}
 </style></head><body>
-<form method="post" action="/meter-maids/login">
+<form method="post" action="/meter-maids/login">${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ''}
 <h1>Meter Maids</h1>
 <p>Chores sized to your energy. Enter the household password to open your list.</p>
 ${message ? `<p class="err" role="alert">${esc(message)}</p>` : ''}
@@ -210,25 +212,69 @@ const okDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
 const diff = (a, b) => Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 864e5);
 
-function morningFor(who, docs, today) {
-  const chores = Object.entries(docs).filter(([p, c]) => p.startsWith('chores/') && c && c.name && !c.pending && !c.paused);
-  const mine = chores.filter(([, c]) => !c.owner || c.owner === 'Either' || c.owner === who);
-  const dueOf = c => okDate(c.last) ? addDays(c.last, +c.every || 7) : today;
-  const due = mine.filter(([, c]) => diff(today, dueOf(c)) >= 0);
-  const late = due.filter(([, c]) => diff(today, dueOf(c)) >= 3);
-  const parts = [];
-  if (due.length) parts.push(`${due.length} chore${due.length === 1 ? '' : 's'} due today${late.length ? `, ${late.length} running late` : ''}.`);
+function choresDueToday(docs, today) {
+  return Object.entries(docs).filter(([p, c]) => p.startsWith('chores/') && c && c.name && !c.pending && !c.paused && c.last !== today &&
+    diff(today, okDate(c.last) ? addDays(c.last, +c.every || 7) : today) >= 0).map(([, c]) => c);
+}
+function cleanerNote(docs, today) {
   const s = docs['settings/house'];
-  if (s && okDate(s.next)) {
-    let n = s.next, g = 0; const every = +s.every || 14;
-    while (diff(n, today) < 0 && g++ < 500) n = addDays(n, every);
-    if (diff(n, today) === 1) parts.push('The cleaner comes tomorrow, so the checklist is open.');
-    if (diff(n, today) === 0) parts.push('The cleaner comes today.');
-  }
+  if (!s || !okDate(s.next)) return '';
+  let n = s.next, g = 0; const every = +s.every || 14;
+  while (diff(n, today) < 0 && g++ < 500) n = addDays(n, every);
+  return diff(n, today) === 1 ? 'The cleaner comes tomorrow, so the checklist is open.' : diff(n, today) === 0 ? 'The cleaner comes today.' : '';
+}
+const checkedIn = (who, docs, today) => +((docs['energy/' + today] || {})[who]) >= 1;
+
+// Morning phone reminder: only for someone who hasn't checked in yet.
+function morningFor(who, docs, today) {
   const hh = docs['household/main'];
-  if (hh && hh.stage === 'review' && hh.turn === who) parts.push('It’s your turn to review the chore list.');
-  if (!parts.length) return null;
-  return { title: `Good morning, ${who}`, body: `${parts.join(' ')} Check in your energy to see today’s list.`, tag: 'mm-morning' };
+  if (hh && hh.stage === 'review' && hh.turn === who) return { title: 'Your turn', body: 'It’s your turn to look over the chore list.', tag: 'mm-morning' };
+  if (!hh || hh.stage !== 'agreed' || checkedIn(who, docs, today)) return null;
+  const n = choresDueToday(docs, today).length, other = PEOPLE.find(x => x !== who);
+  const body = (n ? `How’s your energy today? Check in and Meter Maids will split ${plural(n, 'chore')} between you and ${other}.` : 'How’s your energy today? Nothing is due, but check in anyway.') + (cleanerNote(docs, today) ? ' ' + cleanerNote(docs, today) : '');
+  return { title: `Good morning, ${who}`, body, tag: 'mm-morning' };
+}
+
+// Morning email: the same reminder, with one-tap check-in buttons.
+function dailyEmailFor(who, docs, today) {
+  const other = PEOPLE.find(x => x !== who), n = choresDueToday(docs, today).length;
+  const theirs = +((docs['energy/' + today] || {})[other]) || null;
+  const lines = [
+    n ? `${plural(n, 'chore')} ${n === 1 ? 'is' : 'are'} due today. Tap your energy and Meter Maids will split them between you and ${other}, sized to how you both feel.` : 'Nothing is due today. Check in anyway so the week stays on track.',
+    theirs ? `${other} checked in at ${theirs}.` : `${other} hasn’t checked in yet.`,
+    cleanerNote(docs, today)
+  ].filter(Boolean);
+  const link = k => `${APP_URL}?who=${encodeURIComponent(who)}&energy=${k}`;
+  const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const btn = k => `<td style="padding:3px"><a href="${link(k)}" style="display:block;width:40px;height:44px;line-height:44px;text-align:center;border-radius:12px;border:2px solid ${k <= 3 ? '#cbb57f' : k >= 7 ? '#d9a99a' : '#e6ddd5'};background:#f7f5f2;color:#3f1a10;text-decoration:none;font:700 17px/44px Helvetica,Arial,sans-serif">${k}</a></td>`;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"></head><body style="margin:0;padding:0;background:#f7f5f2">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f5f2"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+<tr><td style="background:#e4e8ea;border-radius:18px 18px 0 0;padding:26px 26px 20px"><div style="font:600 13px Helvetica,Arial,sans-serif;color:#86691f">The Kukawinski House</div><div style="font:400 44px/1 Georgia,'Times New Roman',serif;text-transform:uppercase;color:#a65b48">Meter Maids</div><div style="font:16px/1.4 Helvetica,Arial,sans-serif;color:#3f1a10;margin-top:6px">Good morning, ${esc(who)}. How’s your energy today?</div></td></tr>
+<tr><td style="background:#fffdfb;border:2px solid #e6ddd5;border-top:0;border-radius:0 0 18px 18px;padding:24px 22px">
+${lines.map(l => `<p style="margin:0 0 10px;font:16px/1.5 Helvetica,Arial,sans-serif;color:#3f1a10">${esc(l)}</p>`).join('')}
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:14px 0 4px"><tr>${nums.slice(0, 5).map(btn).join('')}</tr><tr>${nums.slice(5).map(btn).join('')}</tr></table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:240px"><tr><td style="font:13px Helvetica,Arial,sans-serif;color:#7a5f55">Running on empty</td><td align="right" style="font:13px Helvetica,Arial,sans-serif;color:#7a5f55">Ready for anything</td></tr></table>
+<p style="margin:16px 0 0;font:14px/1.5 Helvetica,Arial,sans-serif;color:#7a5f55">Tapping a number opens Meter Maids and checks you in. You may need to enter the household password the first time on this device.</p>
+</td></tr>
+<tr><td style="padding:16px 8px;font:13px/1.5 Helvetica,Arial,sans-serif;color:#7a5f55">You get this at 8 am Eastern on days you haven’t checked in yet. To stop it, open Meter Maids and turn off the morning email in the Notifications card at the bottom.</td></tr>
+</table></td></tr></table></body></html>`;
+  const text = [`Good morning, ${who}. How’s your energy today?`, '', ...lines, '', 'Tap to check in:', ...nums.map(k => `${k}: ${link(k)}`), '', 'To stop this email, turn off the morning email in Meter Maids, in the Notifications card at the bottom.'].join('\n');
+  return { subject: n ? `Meter Maids: check in, ${plural(n, 'chore')} due today` : 'Meter Maids: check in for today', html, text };
+}
+
+async function dailyEmails(docs, today) {
+  if (!emailReady()) return { skipped: 'email not set up' };
+  const hh = docs['household/main'];
+  if (!hh || hh.stage !== 'agreed') return { skipped: 'chore list not started' };
+  const out = {};
+  for (const who of PEOPLE) {
+    const to = emailOf(who), pref = docs['prefs/' + who];
+    if (!to || (pref && pref.dailyEmail === false) || checkedIn(who, docs, today)) { out[who] = 'skipped'; continue; }
+    try { await sendEmail(to, dailyEmailFor(who, docs, today)); out[who] = 'sent'; }
+    catch (e) { console.error('Morning email failed for', who, e.message); out[who] = 'failed'; }
+  }
+  return out;
 }
 
 async function morning(docs) {
@@ -334,7 +380,7 @@ async function scheduled(force) {
   if (hour !== 8 && !force) return { skipped: `it is ${hour}:00 Eastern` };
   const docs = (await rpc('mm_all', { since: -1 })).docs || {};
   const today = dayIn(HOUSE_TZ), sent = Object.assign({}, docs['system/sent']), out = {};
-  if ((force === 'daily' || !force) && sent.daily !== today) { out.daily = await morning(docs); sent.daily = today; }
+  if ((force === 'daily' || !force) && sent.daily !== today) { out.daily = await morning(docs); out.dailyEmail = await dailyEmails(docs, today); sent.daily = today; }
   const saturday = nowIn(HOUSE_TZ, { weekday: 'short' }) === 'Sat';
   if ((force === 'weekly' || (!force && saturday)) && sent.weekly !== today) { out.weekly = await weekly(docs, today); sent.weekly = today; }
   if (Object.keys(out).length) await rpc('mm_write', { ops: [{ op: 'set', path: 'system/sent', data: sent }] });
@@ -360,15 +406,15 @@ module.exports = async (req, res) => {
       if (!(await rpc('mm_login', { failed: false }))) return send(res, 429, loginPage('Too many wrong passwords. Wait 15 minutes, then try again.'), 'text/html; charset=utf-8');
       if (!samePassword(body.password)) {
         await rpc('mm_login', { failed: true });
-        return send(res, 401, loginPage('That password didn’t work. Try again.'), 'text/html; charset=utf-8');
+        return send(res, 401, loginPage('That password didn’t work. Try again.', safeNext(body.next)), 'text/html; charset=utf-8');
       }
-      return redirect(res, '/meter-maids', authCookie());
+      return redirect(res, '/meter-maids' + safeNext(body.next), authCookie());
     }
 
     if (r === 'logout') return redirect(res, '/meter-maids', clearCookie);
 
     if (r === 'page') {
-      if (!signedIn(req)) return send(res, 200, loginPage(''), 'text/html; charset=utf-8');
+      if (!signedIn(req)) return send(res, 200, loginPage('', safeNext(`?who=${url.searchParams.get('who')}&energy=${url.searchParams.get('energy')}`)), 'text/html; charset=utf-8');
       return send(res, 200, app(), 'text/html; charset=utf-8');
     }
 
