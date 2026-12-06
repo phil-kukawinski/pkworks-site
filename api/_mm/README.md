@@ -33,13 +33,29 @@ Redeploy after changing a setting.
 
 Each day, each person checks in with their energy (1 to 10), and Meter Maids splits the chores that are due between the two of them.
 
-- **Budget.** Energy 1 to 6 gives that many points; 7, 8, 9 and 10 give 8, 10, 12 and 14. Easy chores cost 1, medium 2, big 3. A rest day (1 to 3) gets at most 3 easy chores. A steady day (4 to 6) gets easy and medium ones. A full-steam day (7 to 10) can get big ones. Chores that come up monthly or less often are only handed out on a 9 or 10.
-- **Order.** The most overdue chores are handed out first. A chore that belongs to one person goes to them if it fits, otherwise to the other person. A chore for either of you goes to whoever has more room left.
-- **No doubles.** The split is saved for the day (`plan/<date>` in the data), so each chore is on one list at most, and both phones show the same lists. Someone who hasn't checked in yet is counted at a 5 so their share is held for them, but nothing is put on their list until they check in.
-- **Done means done.** A chore checked off today goes to "Done today", counts against the budget of whoever did it, and isn't handed out again. It comes back when it's next due by its schedule (a daily chore, the next calendar day).
+- **Groups.** Chores that come up every 1 to 4 days are daily, weekly and every 2 weeks are weekly, monthly and longer are monthly.
+- **What each energy gets:**
+
+  | Energy | Gets |
+  | --- | --- |
+  | 1–2 | 3 daily tasks, the bare minimum |
+  | 3 | 4 daily tasks |
+  | 4 | all daily tasks |
+  | 5 | all daily tasks and 1 weekly |
+  | 6 | all daily tasks and 2 weekly |
+  | 7 | all daily and weekly tasks |
+  | 8–9 | all daily and weekly tasks and 1 monthly |
+  | 10 | all daily and weekly tasks and 2 monthly |
+
+  "All" is shared between you: if you're both at 4 or more, the daily tasks are split, never doubled. Chores checked off today count toward whoever did them.
+- **Priority.** Each chore has a priority (top, high, normal, low), set on the chore list page or in the chore editor. Higher priority chores are handed out first, then the most overdue.
+- **One person only.** A chore set to "Lauren only" or "Phil only" is only ever on that person's list. If it doesn't fit their energy that day, it waits.
+- **No doubles.** The split is saved for the day (`plan/<date>` in the data), so each chore is on one list at most. Someone who hasn't checked in yet is counted at a 5 so their share is held for them; nothing is put on their list until they check in.
+- **Done means done.** A chore checked off today isn't handed out again until it's next due by its schedule (a daily chore, the next calendar day).
+- **Household today** lists everything due today: whose list it's on, who checked it off, and anything nobody has yet. Anyone can check anything off.
 - **Changing your energy** takes back your unfinished chores and splits them again.
-- **Swap** (on each of your chores) trades it for another chore nobody has, due today or in the next 7 days. The one you swapped out isn't handed back to you that day; it can go to the other person. **Take** (on chores nobody has) adds one to your list. Either way you can go at most 1 point over your budget; a swap or take can pick a monthly chore on any day as long as it fits.
-- Anything that doesn't fit either budget is listed under "Not on anyone's list today", where either of you can take it.
+- **Swap** (on each of your chores) trades it for a chore nobody has, due today or in the next 7 days. The one you swapped out isn't handed back to you that day; it can go to the other person. **Take** (on chores nobody has) adds one to your list. Either way you can stretch one energy level higher: at a 4, you could take 1 weekly chore.
+- The chore list page shows when each chore was last done, and by whom.
 
 ## Check-in email
 
