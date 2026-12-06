@@ -270,7 +270,7 @@ function weeklyFor(who, docs, today) {
   }
   const hh = docs['household/main'];
   const waiting = hh && hh.stage === 'review' && hh.turn === who ? `It’s your turn to review the chore list. ${other} is waiting on you.`
-    : hh && hh.stage === 'setup' && hh.by === who ? 'You’re partway through picking the chore list. Finish it and send it to ' + other + '.'
+    : hh && hh.stage === 'setup' ? 'The chore list isn’t finished yet. Either of you can finish picking chores in Meter Maids, then tap “Start using the list”.'
     : hh && hh.stage !== 'agreed' && hh.turn === other ? `The chore list is with ${other} to review.` : '';
 
   const counts = new Map(); for (const l of mineDone) counts.set(l.name, (counts.get(l.name) || 0) + 1);
