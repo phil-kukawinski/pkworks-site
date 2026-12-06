@@ -246,6 +246,8 @@ main.wrap{padding-bottom:96px}
 .ntf .disp{font-size:26px}
 .ntf p{margin:4px 0 0;color:var(--soft)}
 .ntf-acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.ntf-mail{margin-top:16px;padding-top:14px;border-top:1.5px dashed var(--line)}
+.ntf .ntf-mail .disp{font-size:22px}
 </style>
   <section class="sec">
     <div class="sec-h"><h2 id="todaySec">Today</h2><span id="todayCount"></span></div>
@@ -766,11 +768,12 @@ document.addEventListener('click',ev=>{
   else if(b.id==='ntfOn')ntfOn();
   else if(b.id==='ntfOff')ntfOff();
   else if(b.id==='ntfTest')ntfTest();
+  else if(b.id==='mailNow')mailNow();
   else if(b.id==='newsOk'){sinceOf[me]=Date.now();markSeen();renderNews()}
   else if(b.dataset.jump){const h=document.getElementById(b.dataset.jump);if(h)h.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})}
   else if(b.hasAttribute('data-close'))b.closest('dialog').close();
 });
-document.addEventListener('change',ev=>{if(ev.target.dataset&&ev.target.dataset.ntf)return ntfPref(ev.target.dataset.ntf,ev.target.checked);const p=ev.target.closest('[data-pre]');if(p)return togglePre(+p.dataset.pre,p.checked);const t=ev.target;if(t.dataset.inc)return toggleInc(t.dataset.inc,t.checked);if(t.dataset.f&&t.dataset.id)setField(t.dataset.id,t.dataset.f,t.value)});
+document.addEventListener('change',ev=>{if(ev.target.id==='mailOn')return mailPref(ev.target.checked);if(ev.target.dataset&&ev.target.dataset.ntf)return ntfPref(ev.target.dataset.ntf,ev.target.checked);const p=ev.target.closest('[data-pre]');if(p)return togglePre(+p.dataset.pre,p.checked);const t=ev.target;if(t.dataset.inc)return toggleInc(t.dataset.inc,t.checked);if(t.dataset.f&&t.dataset.id)setField(t.dataset.id,t.dataset.f,t.value)});
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)});
 const navIO=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){const h=e.target.querySelector('h2'),id=h?h.id:'';document.querySelectorAll('[data-jump]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.jump===id)))}},{rootMargin:'-35% 0px -60% 0px'});
 document.addEventListener('visibilitychange',()=>{
@@ -781,6 +784,8 @@ document.addEventListener('visibilitychange',()=>{
 
 // Notifications on this device (web push; the server fills in its public key).
 const PUSHKEY='__VAPID_PUBLIC_KEY__';
+const EMAILREADY='__EMAIL_READY__';
+let mmPrefs={},mailBusy=false;
 const NAPI='/api/meter-maids?r=';
 const NT=[['assigned','A chore is given to me or taken off my list'],['done','The other person checks something off'],['daily','Morning reminder of what’s due'],['review','It’s my turn to review the chore list']];
 let ntfSub=null,ntfBusy=false,ntfPrefs={assigned:true,done:true,daily:true,review:true};
@@ -802,11 +807,12 @@ function renderNtf(){
   else if(Notification.permission==='denied')h+=`<p>Notifications are blocked for Meter Maids on this ${dev}. Allow them in your ${dev}’s settings, then come back here.</p>`;
   else if(!ntfSub)h+=`<p>Get a notification on this ${dev} when a chore is given to you, when something gets checked off, and each morning with what’s due.</p><div class="ntf-acts"><button class="btn solid" id="ntfOn" ${ntfBusy?'disabled':''}>Turn on notifications</button></div>`;
   else h+=`<p>On for ${esc(me)} on this ${dev}. Notify me when:</p>${NT.map(([k,l])=>`<label class="chk"><input type="checkbox" data-ntf="${k}" ${ntfPrefs[k]!==false?'checked':''}> ${l}</label>`).join('')}<div class="ntf-acts"><button class="btn" id="ntfTest" ${ntfBusy?'disabled':''}>Send a test</button><button class="linkb" id="ntfOff">Turn off on this ${dev}</button></div>`;
+  h+=`<div class="ntf-mail"><div class="disp">Weekly email</div>${EMAILREADY==='1'?`<p>Saturdays at 8 am Eastern: last week’s check-offs, what’s running late, and what’s coming up this week.</p><label class="chk"><input type="checkbox" id="mailOn" ${(mmPrefs[me]||{}).weeklyEmail!==false?'checked':''}> Send ${esc(me)} the weekly email</label><div class="ntf-acts"><button class="btn" id="mailNow" ${mailBusy?'disabled':''}>Email me this week’s now</button></div>`:'<p>The weekly email isn’t set up yet.</p>'}</div>`;
   h+='<div class="ntf-acts"><a class="linkb" href="/meter-maids/logout">Sign out of Meter Maids</a></div>';
   el.innerHTML=h;
 }
 async function ntfSync(){
-  if(!ntfSub)return;
+  if(!ntfSub)return renderNtf();
   try{await npost('sub',{sub:ntfSub.toJSON(),who:me,prefs:ntfPrefs,tz:Intl.DateTimeFormat().resolvedOptions().timeZone})}catch(e){}
   renderNtf();
 }
@@ -839,6 +845,15 @@ async function ntfTest(){
   try{const r=await npost('test',{endpoint:ntfSub.endpoint});toast(r.ok?'Test sent. It should arrive in a few seconds.':'The test didn’t send. Try turning notifications off and on.')}catch(e){toast('The test didn’t send. Check your connection.')}
   finally{ntfBusy=false;renderNtf()}
 }
+async function mailPref(on){
+  if(!db)return;
+  try{await db.doc('prefs/'+me).set({...(mmPrefs[me]||{}),weeklyEmail:on});toast(on?'Weekly email is on':'Weekly email is off')}catch(e){fail(e);renderNtf()}
+}
+async function mailNow(){
+  if(mailBusy)return;mailBusy=true;renderNtf();
+  try{const r=await npost('email',{});const j=await r.json().catch(()=>({}));toast(r.ok?`Sent to ${j.to||'your email'}. It should arrive in a minute.`:'The email didn’t send. Try again later.')}catch(e){toast('The email didn’t send. Check your connection.')}
+  finally{mailBusy=false;renderNtf()}
+}
 function ntfPref(k,on){ntfPrefs={...ntfPrefs,[k]:on};try{localStorage.setItem('ntfPrefs',JSON.stringify(ntfPrefs))}catch(e){}ntfSync()}
 
 setWho(me);
@@ -854,6 +869,7 @@ ntfInit();
   db.doc('household/main').onSnapshot(s=>{household=s.exists?s.data():null;hhLoaded=true;render()},()=>{hhLoaded=true;render()});
   watchEnergy();
   db.collection('log').where('at','>=',Date.now()-8*864e5).onSnapshot(s=>{logs=s.docs.map(d=>d.data());render()},()=>{});
+  db.collection('prefs').onSnapshot(s=>{mmPrefs={};s.docs.forEach(d=>{mmPrefs[d.id]=d.data()||{}});renderNtf()},()=>{});
   db.collection('seen').onSnapshot(s=>{s.docs.forEach(d=>{if(!(d.id in sinceOf))sinceOf[d.id]=+((d.data()||{}).at)||0});seenLoaded=true;render()},()=>{seenLoaded=true;render()});
   setInterval(()=>{watchEnergy();if(loaded)render()},60000);
 })();

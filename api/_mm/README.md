@@ -11,7 +11,7 @@ It has its own database (a Supabase project used only by Meter Maids) and its ow
 - `api/_mm/schema.sql`: the database setup. Run it once in the Supabase SQL editor.
 - `meter-maids/`: the icons and the home-screen manifest (public, no data in them).
 - `meter-maids-sw.js`: shows notifications on the phone (public, no data in it).
-- `vercel.json`: sends `/meter-maids`, `/meter-maids/login` and `/meter-maids/logout` to the server, and runs the morning reminder once a day at 13:00 UTC (7 am Central in winter, 8 am in summer).
+- `vercel.json`: sends `/meter-maids`, `/meter-maids/login` and `/meter-maids/logout` to the server, and calls the scheduler at 12:00 and 13:00 UTC every day. Only the run that lands in the 8 am Eastern hour sends anything, so reminders stay at 8 am Eastern through daylight saving changes. A note in the data (`system/sent`) stops the same reminder going out twice in a day.
 
 ## Settings (Vercel → pkworks-site → Settings → Environment Variables, Production)
 
@@ -22,7 +22,10 @@ It has its own database (a Supabase project used only by Meter Maids) and its ow
 | `MM_SUPABASE_URL` | The Meter Maids Supabase project's URL. |
 | `MM_SUPABASE_SECRET_KEY` | That project's secret key (`sb_secret_…`) or legacy `service_role` key. Server only. |
 | `MM_VAPID_PUBLIC_KEY`, `MM_VAPID_PRIVATE_KEY` | Notification keys. Changing them turns off notifications on every phone until they're turned on again. |
-| `CRON_SECRET` | Lets Vercel's daily job send the morning reminder. |
+| `CRON_SECRET` | Lets Vercel's daily job send the reminders. |
+| `MM_RESEND_API_KEY` | A Resend API key made just for Meter Maids (not SignalDesk's). |
+| `MM_EMAIL_FROM` | The sender, for example `Meter Maids <meter-maids@pkworks.co>`. The domain must be verified in Resend. |
+| `MM_EMAIL_LAUREN`, `MM_EMAIL_PHIL` | Where each person's weekly email goes. |
 
 Redeploy after changing a setting.
 
@@ -34,6 +37,10 @@ Each person turns them on per device from the Notifications card at the bottom o
 - the other person checks something off
 - the morning reminder (what's due, what's late, the cleaner coming tomorrow)
 - your turn to review the chore list
+
+## Weekly email
+
+Every Saturday at 8 am Eastern, each person gets their own email: last week's check-offs (theirs and the other person's count), what's running late, what's coming up this week, their everyday chores, and any cleaner visits. Each person can turn theirs off, or send this week's right away, in the Notifications card at the bottom of the app. Without the four email settings, the app says the weekly email isn't set up and nothing is sent.
 
 ## Limits
 

@@ -1,12 +1,15 @@
 // Meter Maids: the household chore app at pkworks.co/meter-maids.
 // One function serves the password page, the app itself, its data and its notifications.
 // Settings (Vercel environment variables): MM_PASSWORD, MM_SECRET, MM_SUPABASE_URL,
-// MM_SUPABASE_SECRET_KEY, MM_VAPID_PUBLIC_KEY, MM_VAPID_PRIVATE_KEY, CRON_SECRET.
+// MM_SUPABASE_SECRET_KEY, MM_VAPID_PUBLIC_KEY, MM_VAPID_PRIVATE_KEY, CRON_SECRET, and for the
+// weekly email MM_RESEND_API_KEY, MM_EMAIL_FROM, MM_EMAIL_LAUREN, MM_EMAIL_PHIL.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
 const PEOPLE = ['Lauren', 'Phil'];
+const HOUSE_TZ = 'America/New_York'; // reminders go out at 8 am here
+const APP_URL = 'https://www.pkworks.co/meter-maids';
 const COOKIE = 'mm_auth';
 const MAX_AGE = 400 * 24 * 3600; // browsers keep a cookie at most 400 days
 const env = k => (process.env[k] || '').trim();
@@ -14,7 +17,7 @@ const env = k => (process.env[k] || '').trim();
 let appHtml = null;
 function app() {
   if (!appHtml) appHtml = fs.readFileSync(path.join(__dirname, '_mm', 'app.html'), 'utf8');
-  return appHtml.replace('__VAPID_PUBLIC_KEY__', env('MM_VAPID_PUBLIC_KEY'));
+  return appHtml.replace('__VAPID_PUBLIC_KEY__', env('MM_VAPID_PUBLIC_KEY')).replace('__EMAIL_READY__', emailReady() ? '1' : '0');
 }
 
 // ---------- responses ----------
@@ -228,9 +231,7 @@ function morningFor(who, docs, today) {
   return { title: `Good morning, ${who}`, body: `${parts.join(' ')} Check in your energy to see today’s list.`, tag: 'mm-morning' };
 }
 
-async function morning() {
-  const all = await rpc('mm_all', { since: -1 });
-  const docs = all.docs || {};
+async function morning(docs) {
   let sent = 0;
   for (const who of PEOPLE) {
     const rows = (await subsFor(who)).filter(r => !r.prefs || r.prefs.daily !== false);
@@ -244,6 +245,102 @@ async function morning() {
   return sent;
 }
 
+// ---------- the weekly email ----------
+const emailReady = () => !!(env('MM_RESEND_API_KEY') && env('MM_EMAIL_FROM'));
+const emailOf = who => env('MM_EMAIL_' + who.toUpperCase());
+const longDay = s => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }); };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+function weeklyFor(who, docs, today) {
+  const other = PEOPLE.find(x => x !== who);
+  const weekAgo = Date.now() - 7 * 864e5;
+  const logs = Object.entries(docs).filter(([p, l]) => p.startsWith('log/') && l && +l.at >= weekAgo).map(([, l]) => l);
+  const mineDone = logs.filter(l => l.by === who), theirsDone = logs.filter(l => l.by === other);
+  const chores = Object.entries(docs).filter(([p, c]) => p.startsWith('chores/') && c && c.name && !c.pending && !c.paused).map(([, c]) => c);
+  const mine = chores.filter(c => !c.owner || c.owner === 'Either' || c.owner === who);
+  const dueOf = c => okDate(c.last) ? addDays(c.last, +c.every || 7) : today;
+  const late = mine.filter(c => diff(today, dueOf(c)) >= 1).sort((a, b) => dueOf(a).localeCompare(dueOf(b)));
+  const regular = mine.filter(c => (+c.every || 7) <= 3).map(c => c.name);
+  const coming = mine.filter(c => (+c.every || 7) > 3 && diff(dueOf(c), today) >= 0 && diff(dueOf(c), today) <= 6).sort((a, b) => dueOf(a).localeCompare(dueOf(b)) || a.name.localeCompare(b.name));
+  const s = docs['settings/house'], visits = [];
+  if (s && okDate(s.next)) {
+    let n = s.next, g = 0; const every = +s.every || 14;
+    while (diff(n, today) < 0 && g++ < 500) n = addDays(n, every);
+    while (diff(n, today) <= 6 && g++ < 520) { visits.push(n); n = addDays(n, every); }
+  }
+  const hh = docs['household/main'];
+  const waiting = hh && hh.stage === 'review' && hh.turn === who ? `It’s your turn to review the chore list. ${other} is waiting on you.`
+    : hh && hh.stage === 'setup' && hh.by === who ? 'You’re partway through picking the chore list. Finish it and send it to ' + other + '.'
+    : hh && hh.stage !== 'agreed' && hh.turn === other ? `The chore list is with ${other} to review.` : '';
+
+  const counts = new Map(); for (const l of mineDone) counts.set(l.name, (counts.get(l.name) || 0) + 1);
+  const doneList = [...counts].sort((a, b) => b[1] - a[1]).map(([n, k]) => k > 1 ? `${n} (${k}×)` : n);
+  const lastWeek = mineDone.length || theirsDone.length
+    ? `You checked off ${plural(mineDone.length, 'chore')}. ${other} checked off ${theirsDone.length}.`
+    : 'Nothing was checked off last week.';
+
+  // Plain text and HTML from the same sections.
+  const sections = [];
+  sections.push({ title: 'Last week', lines: [lastWeek], list: doneList.slice(0, 12) });
+  if (waiting) sections.push({ title: 'Waiting on you', lines: [waiting] });
+  if (late.length) sections.push({ title: 'Running late', list: late.map(c => `${c.name}: ${plural(diff(today, dueOf(c)), 'day')} late`) });
+  sections.push({ title: 'Coming up this week', lines: coming.length ? [] : ['Nothing beyond the regulars.'], list: coming.map(c => `${longDay(dueOf(c))}: ${c.name}`) });
+  if (regular.length) sections.push({ title: 'The regulars', lines: ['Every day or two, as your energy allows:'], list: regular });
+  if (visits.length) sections.push({ title: 'Cleaner', lines: visits.map(v => `The cleaner comes ${longDay(v)}. The checklist opens the day before.`) });
+
+  const subject = `Meter Maids: your week of ${longDay(today).replace(/^\w+, /, '')}`;
+  const text = [`Good morning, ${who}.`, '', ...sections.flatMap(x => [x.title.toUpperCase(), ...(x.lines || []), ...(x.list || []).map(i => '- ' + i), '']), `Open Meter Maids: ${APP_URL}`, '', 'You get this every Saturday. Turn it off in Meter Maids, in the Notifications card at the bottom.'].join('\n');
+  const sec = x => `<tr><td style="padding:0 0 22px"><div style="font:400 24px/1.1 Georgia,'Times New Roman',serif;text-transform:uppercase;color:#a65b48;margin:0 0 8px">${esc(x.title)}</div>${(x.lines || []).map(l => `<p style="margin:0 0 6px;font:16px/1.5 Helvetica,Arial,sans-serif;color:#3f1a10">${esc(l)}</p>`).join('')}${x.list && x.list.length ? `<ul style="margin:4px 0 0;padding:0 0 0 20px;font:16px/1.6 Helvetica,Arial,sans-serif;color:#3f1a10">${x.list.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}</td></tr>`;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"></head><body style="margin:0;padding:0;background:#f7f5f2">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f5f2"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+<tr><td style="background:#e4e8ea;border-radius:18px 18px 0 0;padding:26px 26px 20px"><div style="font:600 13px Helvetica,Arial,sans-serif;color:#86691f">The Kukawinski House</div><div style="font:400 44px/1 Georgia,'Times New Roman',serif;text-transform:uppercase;color:#a65b48">Meter Maids</div><div style="font:16px/1.4 Helvetica,Arial,sans-serif;color:#3f1a10;margin-top:6px">Good morning, ${esc(who)}. Here’s your week.</div></td></tr>
+<tr><td style="background:#fffdfb;border:2px solid #e6ddd5;border-top:0;border-radius:0 0 18px 18px;padding:24px 26px 8px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${sections.map(sec).join('')}
+<tr><td style="padding:0 0 24px"><a href="${APP_URL}" style="display:inline-block;background:#8e3b1f;color:#fffaf6;text-decoration:none;font:600 16px Helvetica,Arial,sans-serif;padding:13px 22px;border-radius:999px">Open Meter Maids</a></td></tr></table></td></tr>
+<tr><td style="padding:16px 8px;font:13px/1.5 Helvetica,Arial,sans-serif;color:#7a5f55">You get this every Saturday at 8 am Eastern. To stop it, open Meter Maids and turn off the weekly email in the Notifications card at the bottom.</td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject, text, html };
+}
+
+async function sendEmail(to, msg) {
+  const r = await fetch(env('MM_RESEND_URL') || 'https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + env('MM_RESEND_API_KEY'), 'content-type': 'application/json' },
+    body: JSON.stringify({ from: env('MM_EMAIL_FROM'), to: [to], subject: msg.subject, html: msg.html, text: msg.text })
+  });
+  if (!r.ok) throw Object.assign(new Error('Email failed: ' + (await r.text()).slice(0, 200)), { status: 502 });
+  return true;
+}
+
+async function weekly(docs, today) {
+  if (!emailReady()) return { skipped: 'email not set up' };
+  const out = {};
+  for (const who of PEOPLE) {
+    const to = emailOf(who);
+    const pref = docs['prefs/' + who];
+    if (!to || (pref && pref.weeklyEmail === false)) { out[who] = 'skipped'; continue; }
+    try { await sendEmail(to, weeklyFor(who, docs, today)); out[who] = 'sent'; }
+    catch (e) { console.error('Weekly email failed for', who, e.message); out[who] = 'failed'; }
+  }
+  return out;
+}
+
+const nowIn = (tz, opt) => new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: tz }, opt)).format(new Date());
+
+// Runs twice a day (12:00 and 13:00 UTC) so that one run always falls in the 8 am Eastern hour,
+// summer or winter. Only that run sends. A note in the data stops a repeat on the same day.
+async function scheduled(force) {
+  const hour = Number(nowIn(HOUSE_TZ, { hour: 'numeric', hourCycle: 'h23' }));
+  if (hour !== 8 && !force) return { skipped: `it is ${hour}:00 Eastern` };
+  const docs = (await rpc('mm_all', { since: -1 })).docs || {};
+  const today = dayIn(HOUSE_TZ), sent = Object.assign({}, docs['system/sent']), out = {};
+  if ((force === 'daily' || !force) && sent.daily !== today) { out.daily = await morning(docs); sent.daily = today; }
+  const saturday = nowIn(HOUSE_TZ, { weekday: 'short' }) === 'Sat';
+  if ((force === 'weekly' || (!force && saturday)) && sent.weekly !== today) { out.weekly = await weekly(docs, today); sent.weekly = today; }
+  if (Object.keys(out).length) await rpc('mm_write', { ops: [{ op: 'set', path: 'system/sent', data: sent }] });
+  return out;
+}
+
 // ---------- routes ----------
 module.exports = async (req, res) => {
   const url = new URL(req.url, 'https://www.pkworks.co');
@@ -252,7 +349,8 @@ module.exports = async (req, res) => {
     if (r === 'cron') {
       const want = env('CRON_SECRET');
       if (!want || req.headers.authorization !== `Bearer ${want}`) return json(res, 401, { code: 'unauthenticated' });
-      return json(res, 200, { sent: await morning() });
+      const force = ['daily', 'weekly'].includes(url.searchParams.get('force')) ? url.searchParams.get('force') : null;
+      return json(res, 200, await scheduled(force));
     }
 
     if (r === 'login') {
@@ -322,6 +420,15 @@ module.exports = async (req, res) => {
       if (typeof (b && b.endpoint) !== 'string') return json(res, 400, { code: 'invalid_argument' });
       await table('DELETE', `?endpoint=eq.${encodeURIComponent(b.endpoint)}`);
       return json(res, 200, { ok: true });
+    }
+
+    if (r === 'email' && req.method === 'POST') {
+      if (!actor) return json(res, 400, { code: 'invalid_argument' });
+      const to = emailOf(actor);
+      if (!emailReady() || !to) return json(res, 503, { code: 'unavailable', message: 'Email isn’t set up' });
+      const docs = (await rpc('mm_all', { since: -1 })).docs || {};
+      await sendEmail(to, weeklyFor(actor, docs, dayIn(HOUSE_TZ)));
+      return json(res, 200, { to: to.replace(/^(.).*(@.*)$/, '$1…$2') });
     }
 
     if (r === 'test' && req.method === 'POST') {

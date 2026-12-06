@@ -10,7 +10,8 @@
     "api/meter-maids.js": { "maxDuration": 30, "includeFiles": "api/_mm/app.html" }
   },
   "crons": [
-    { "path": "/api/meter-maids?r=cron", "schedule": "0 13 * * *" }
+    { "path": "/api/meter-maids?r=cron&run=early", "schedule": "0 12 * * *" },
+    { "path": "/api/meter-maids?r=cron&run=late", "schedule": "0 13 * * *" }
   ],
   "headers": [
     { "source": "/meter-maids-sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
