@@ -1,0 +1,9 @@
+{
+  "name": "pkworks-site",
+  "private": true,
+  "description": "PK Works site, plus the Meter Maids household app at /meter-maids",
+  "engines": { "node": "24.x" },
+  "dependencies": {
+    "web-push": "3.6.7"
+  }
+}

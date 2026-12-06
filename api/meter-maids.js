@@ -1,0 +1,340 @@
+// Meter Maids: the household chore app at pkworks.co/meter-maids.
+// One function serves the password page, the app itself, its data and its notifications.
+// Settings (Vercel environment variables): MM_PASSWORD, MM_SECRET, MM_SUPABASE_URL,
+// MM_SUPABASE_SECRET_KEY, MM_VAPID_PUBLIC_KEY, MM_VAPID_PRIVATE_KEY, CRON_SECRET.
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const PEOPLE = ['Lauren', 'Phil'];
+const COOKIE = 'mm_auth';
+const MAX_AGE = 400 * 24 * 3600; // browsers keep a cookie at most 400 days
+const env = k => (process.env[k] || '').trim();
+
+let appHtml = null;
+function app() {
+  if (!appHtml) appHtml = fs.readFileSync(path.join(__dirname, '_mm', 'app.html'), 'utf8');
+  return appHtml.replace('__VAPID_PUBLIC_KEY__', env('MM_VAPID_PUBLIC_KEY'));
+}
+
+// ---------- responses ----------
+function send(res, code, body, type, extra) {
+  res.statusCode = code;
+  res.setHeader('content-type', type || 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('x-robots-tag', 'noindex, nofollow');
+  res.setHeader('x-frame-options', 'DENY');
+  res.setHeader('referrer-policy', 'same-origin');
+  for (const [k, v] of Object.entries(extra || {})) res.setHeader(k, v);
+  res.end(typeof body === 'string' ? body : JSON.stringify(body));
+}
+const json = (res, code, obj) => send(res, code, obj);
+const redirect = (res, to, cookie) => send(res, 303, '', 'text/plain', Object.assign({ location: to }, cookie ? { 'set-cookie': cookie } : {}));
+
+async function readBody(req) {
+  if (req.body !== undefined && req.body !== null && typeof req.body !== 'string' && !Buffer.isBuffer(req.body)) return req.body;
+  let raw = typeof req.body === 'string' ? req.body : Buffer.isBuffer(req.body) ? req.body.toString('utf8') : null;
+  if (raw === null) {
+    raw = await new Promise((resolve, reject) => {
+      let size = 0; const chunks = [];
+      req.on('data', c => { size += c.length; if (size > 1e6) { reject(new Error('too big')); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      req.on('error', reject);
+    });
+  }
+  const type = String(req.headers['content-type'] || '');
+  if (type.includes('application/x-www-form-urlencoded')) return Object.fromEntries(new URLSearchParams(raw));
+  return raw ? JSON.parse(raw) : {};
+}
+
+// ---------- sign-in ----------
+const sign = exp => crypto.createHmac('sha256', env('MM_SECRET')).update('mm:' + exp).digest('base64url');
+function cookieValue(req) {
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)mm_auth=([^;]+)/);
+  return m ? m[1] : '';
+}
+function signedIn(req) {
+  if (!env('MM_SECRET') || !env('MM_PASSWORD')) return false;
+  const [exp, sig] = cookieValue(req).split('.');
+  if (!exp || !sig || !(Number(exp) > Date.now() / 1000)) return false;
+  const want = Buffer.from(sign(exp)), got = Buffer.from(sig);
+  return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+function authCookie() {
+  const exp = Math.floor(Date.now() / 1000) + MAX_AGE;
+  return `${COOKIE}=${exp}.${sign(exp)}; Path=/; Max-Age=${MAX_AGE}; HttpOnly; Secure; SameSite=Lax`;
+}
+const clearCookie = `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+function samePassword(given) {
+  const a = crypto.createHash('sha256').update(String(given || '')).digest();
+  const b = crypto.createHash('sha256').update(env('MM_PASSWORD')).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function loginPage(message) {
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#e4e8ea">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Meter Maids">
+<link rel="manifest" href="/meter-maids/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/meter-maids/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/meter-maids/icon-192.png">
+<title>Meter Maids</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Instrument+Serif&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f5f2,#1c1310);--ink:light-dark(#3f1a10,#f2e8e0);--soft:light-dark(#7a5f55,#c2aca2);--card:light-dark(#fffdfb,#281b16);--line:light-dark(#e6ddd5,#3e2c25);--red:light-dark(#8e3b1f,#e08a6b);--hdr:light-dark(#e4e8ea,#2a1d18);--title:light-dark(#a65b48,#e3a28f)}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{margin:0;background:var(--hdr);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+form{background:var(--card);border:2px solid var(--line);border-radius:22px;padding:28px 24px;width:100%;max-width:380px;display:grid;gap:14px}
+h1{font:400 52px/.95 "Instrument Serif",Georgia,serif;text-transform:uppercase;color:var(--title);margin:0}
+p{margin:0;color:var(--soft)}
+p.err{color:var(--red);font-weight:600}
+label{display:grid;gap:6px;font-weight:600;font-size:14px}
+input{font:inherit;font-size:16px;color:inherit;border:2px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px;min-height:48px}
+button{font:inherit;font-weight:600;border:0;border-radius:999px;min-height:48px;background:var(--red);color:#fffaf6;cursor:pointer}
+:focus-visible{outline:3px solid #a5853a;outline-offset:2px}
+</style></head><body>
+<form method="post" action="/meter-maids/login">
+<h1>Meter Maids</h1>
+<p>Chores sized to your energy. Enter the household password to open your list.</p>
+${message ? `<p class="err" role="alert">${esc(message)}</p>` : ''}
+<label>Household password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+<button type="submit">Open Meter Maids</button>
+</form></body></html>`;
+}
+
+// ---------- database (Meter Maids' own Supabase project) ----------
+async function rpc(fn, args) {
+  const url = env('MM_SUPABASE_URL').replace(/\/+$/, ''), key = env('MM_SUPABASE_SECRET_KEY');
+  if (!url || !key) throw Object.assign(new Error('Database settings are missing'), { status: 503 });
+  const headers = { apikey: key, 'content-type': 'application/json' };
+  if (!key.startsWith('sb_')) headers.authorization = 'Bearer ' + key;
+  const r = await fetch(`${url}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args || {}) });
+  const text = await r.text();
+  const body = text ? JSON.parse(text) : null;
+  if (!r.ok) throw Object.assign(new Error((body && body.message) || 'Database error'), { status: r.status, code: body && body.code });
+  return body;
+}
+async function table(method, query, body, prefer) {
+  const url = env('MM_SUPABASE_URL').replace(/\/+$/, ''), key = env('MM_SUPABASE_SECRET_KEY');
+  const headers = { apikey: key, 'content-type': 'application/json' };
+  if (!key.startsWith('sb_')) headers.authorization = 'Bearer ' + key;
+  if (prefer) headers.prefer = prefer;
+  const r = await fetch(`${url}/rest/v1/mm_push${query}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  if (!r.ok) throw Object.assign(new Error('Database error: ' + text.slice(0, 200)), { status: r.status });
+  return text ? JSON.parse(text) : null;
+}
+
+// ---------- data rules ----------
+const SEG = /^[A-Za-z0-9_\-.~:@+]+$/;
+const validDoc = p => typeof p === 'string' && p.length < 300 && p.split('/').length % 2 === 0 && p.split('/').every(s => SEG.test(s) && s !== '.' && s !== '..');
+const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+function merge(a, b) {
+  const out = Object.assign({}, a);
+  for (const k of Object.keys(b)) out[k] = isObj(b[k]) && isObj(out[k]) ? merge(out[k], b[k]) : b[k];
+  return out;
+}
+
+// ---------- notifications ----------
+let webpush = null;
+function pusher() {
+  if (!env('MM_VAPID_PUBLIC_KEY') || !env('MM_VAPID_PRIVATE_KEY')) return null;
+  if (!webpush) {
+    webpush = require('web-push');
+    webpush.setVapidDetails('https://www.pkworks.co/meter-maids', env('MM_VAPID_PUBLIC_KEY'), env('MM_VAPID_PRIVATE_KEY'));
+  }
+  return webpush;
+}
+async function subsFor(who) {
+  return (await table('GET', `?who=eq.${encodeURIComponent(who)}&select=endpoint,sub,prefs,tz`)) || [];
+}
+async function pushTo(rows, payload) {
+  const wp = pusher(); if (!wp || !rows.length) return 0;
+  let sent = 0;
+  await Promise.allSettled(rows.map(async row => {
+    try {
+      await wp.sendNotification(row.sub, JSON.stringify(payload), { TTL: 12 * 3600, timeout: 8000 });
+      sent++;
+    } catch (e) {
+      if (e && (e.statusCode === 404 || e.statusCode === 410)) {
+        await table('DELETE', `?endpoint=eq.${encodeURIComponent(row.endpoint)}`).catch(() => {});
+      } else console.error('Push failed:', e && (e.statusCode || e.message));
+    }
+  }));
+  return sent;
+}
+async function notify(who, kind, payload) {
+  const rows = (await subsFor(who)).filter(r => !r.prefs || r.prefs[kind] !== false);
+  return pushTo(rows, Object.assign({ url: '/meter-maids' }, payload));
+}
+
+// What changed in one write, as notifications for the other person.
+function eventsFor(actor, ops, before) {
+  const out = [], after = {};
+  for (const o of ops) {
+    const prev = o.path in after ? after[o.path] : before[o.path] || null;
+    after[o.path] = o.op === 'delete' ? null : o.op === 'set' ? o.data : merge(prev || {}, o.data);
+  }
+  for (const [p, now] of Object.entries(after)) {
+    const was = before[p] || null;
+    const [col] = p.split('/');
+    if (col === 'chores' && now && !now.pending && now.name) {
+      const oldOwner = was ? (was.owner || 'Either') : null, owner = now.owner || 'Either';
+      if (PEOPLE.includes(owner) && owner !== actor && owner !== oldOwner && now.assignedBy === actor)
+        out.push({ who: owner, kind: 'assigned', title: `New chore from ${actor}`, body: was ? `${actor} gave you “${now.name}”.` : `${actor} added “${now.name}” and gave it to you.`, tag: 'mm-assign-' + p });
+      else if (was && PEOPLE.includes(oldOwner) && oldOwner !== actor && owner === actor)
+        out.push({ who: oldOwner, kind: 'assigned', title: `${actor} took a chore`, body: `${actor} took “${now.name}” off your list.`, tag: 'mm-assign-' + p });
+    }
+    if (col === 'log' && now && !was && now.by === actor && now.name)
+      out.push({ who: PEOPLE.find(x => x !== actor), kind: 'done', title: `${actor} checked one off`, body: `“${now.name}” is done.`, tag: 'mm-done-' + p });
+    if (p === 'household/main' && now && now.stage === 'review' && PEOPLE.includes(now.turn) && now.turn !== actor && (!was || was.turn !== now.turn || was.stage !== 'review'))
+      out.push({ who: now.turn, kind: 'review', title: 'Your turn', body: `${actor} sent the chore list to you to review.`, tag: 'mm-review' });
+  }
+  return out;
+}
+
+// ---------- the morning reminder ----------
+const pad = n => String(n).padStart(2, '0');
+const dayIn = tz => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch { return new Date().toISOString().slice(0, 10); } };
+const okDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
+const diff = (a, b) => Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 864e5);
+
+function morningFor(who, docs, today) {
+  const chores = Object.entries(docs).filter(([p, c]) => p.startsWith('chores/') && c && c.name && !c.pending && !c.paused);
+  const mine = chores.filter(([, c]) => !c.owner || c.owner === 'Either' || c.owner === who);
+  const dueOf = c => okDate(c.last) ? addDays(c.last, +c.every || 7) : today;
+  const due = mine.filter(([, c]) => diff(today, dueOf(c)) >= 0);
+  const late = due.filter(([, c]) => diff(today, dueOf(c)) >= 3);
+  const parts = [];
+  if (due.length) parts.push(`${due.length} chore${due.length === 1 ? '' : 's'} due today${late.length ? `, ${late.length} running late` : ''}.`);
+  const s = docs['settings/house'];
+  if (s && okDate(s.next)) {
+    let n = s.next, g = 0; const every = +s.every || 14;
+    while (diff(n, today) < 0 && g++ < 500) n = addDays(n, every);
+    if (diff(n, today) === 1) parts.push('The cleaner comes tomorrow, so the checklist is open.');
+    if (diff(n, today) === 0) parts.push('The cleaner comes today.');
+  }
+  const hh = docs['household/main'];
+  if (hh && hh.stage === 'review' && hh.turn === who) parts.push('It’s your turn to review the chore list.');
+  if (!parts.length) return null;
+  return { title: `Good morning, ${who}`, body: `${parts.join(' ')} Check in your energy to see today’s list.`, tag: 'mm-morning' };
+}
+
+async function morning() {
+  const all = await rpc('mm_all', { since: -1 });
+  const docs = all.docs || {};
+  let sent = 0;
+  for (const who of PEOPLE) {
+    const rows = (await subsFor(who)).filter(r => !r.prefs || r.prefs.daily !== false);
+    const byTz = {};
+    for (const r of rows) (byTz[r.tz || 'America/Chicago'] = byTz[r.tz || 'America/Chicago'] || []).push(r);
+    for (const [tz, list] of Object.entries(byTz)) {
+      const msg = morningFor(who, docs, dayIn(tz));
+      if (msg) sent += await pushTo(list, Object.assign({ url: '/meter-maids' }, msg));
+    }
+  }
+  return sent;
+}
+
+// ---------- routes ----------
+module.exports = async (req, res) => {
+  const url = new URL(req.url, 'https://www.pkworks.co');
+  const r = url.searchParams.get('r') || 'page';
+  try {
+    if (r === 'cron') {
+      const want = env('CRON_SECRET');
+      if (!want || req.headers.authorization !== `Bearer ${want}`) return json(res, 401, { code: 'unauthenticated' });
+      return json(res, 200, { sent: await morning() });
+    }
+
+    if (r === 'login') {
+      if (req.method !== 'POST') return redirect(res, '/meter-maids');
+      if (!env('MM_PASSWORD') || !env('MM_SECRET')) return send(res, 503, loginPage('Meter Maids isn’t set up yet: the household password is missing.'), 'text/html; charset=utf-8');
+      const body = await readBody(req).catch(() => ({}));
+      if (!(await rpc('mm_login', { failed: false }))) return send(res, 429, loginPage('Too many wrong passwords. Wait 15 minutes, then try again.'), 'text/html; charset=utf-8');
+      if (!samePassword(body.password)) {
+        await rpc('mm_login', { failed: true });
+        return send(res, 401, loginPage('That password didn’t work. Try again.'), 'text/html; charset=utf-8');
+      }
+      return redirect(res, '/meter-maids', authCookie());
+    }
+
+    if (r === 'logout') return redirect(res, '/meter-maids', clearCookie);
+
+    if (r === 'page') {
+      if (!signedIn(req)) return send(res, 200, loginPage(''), 'text/html; charset=utf-8');
+      return send(res, 200, app(), 'text/html; charset=utf-8');
+    }
+
+    // Everything below is data, for signed-in devices only.
+    if (!signedIn(req)) return json(res, 401, { code: 'unauthenticated' });
+    const actor = PEOPLE.includes(req.headers['x-mm-who']) ? req.headers['x-mm-who'] : null;
+
+    if (r === 'all' && req.method === 'GET') {
+      const since = Number(url.searchParams.get('since'));
+      return json(res, 200, await rpc('mm_all', { since: Number.isFinite(since) ? since : -1 }));
+    }
+
+    if (r === 'write' && req.method === 'POST') {
+      let ops;
+      try { ops = (await readBody(req)).ops; } catch { return json(res, 400, { code: 'invalid_argument' }); }
+      if (!Array.isArray(ops) || !ops.length || ops.length > 50) return json(res, 400, { code: 'invalid_argument' });
+      for (const o of ops) {
+        if (!o || !['set', 'update', 'delete'].includes(o.op) || !validDoc(o.path)) return json(res, 400, { code: 'invalid_argument', message: 'bad path' });
+        if (o.op !== 'delete' && !isObj(o.data)) return json(res, 400, { code: 'invalid_argument' });
+      }
+      let result;
+      try { result = await rpc('mm_write', { ops }); }
+      catch (e) {
+        if (e.code === 'MM404') return json(res, 400, { code: 'invalid_argument', message: 'missing document' });
+        if (e.code === 'MM413') return json(res, 400, { code: 'quota_exceeded' });
+        throw e;
+      }
+      if (actor) {
+        const events = eventsFor(actor, ops, result.before || {});
+        await Promise.allSettled(events.map(ev => notify(ev.who, ev.kind, { title: ev.title, body: ev.body, tag: ev.tag })));
+      }
+      return json(res, 200, { v: result.v });
+    }
+
+    if (r === 'sub' && req.method === 'POST') {
+      const b = await readBody(req);
+      const sub = b && b.sub;
+      const okEndpoint = e => typeof e === 'string' && e.length < 1000 && (/^https:\/\//.test(e) || (!process.env.VERCEL && /^http:\/\/localhost[:/]/.test(e)));
+      if (!sub || !okEndpoint(sub.endpoint) || !sub.keys || !PEOPLE.includes(b.who)) return json(res, 400, { code: 'invalid_argument' });
+      const prefs = {};
+      for (const k of ['assigned', 'done', 'daily', 'review']) prefs[k] = !(b.prefs && b.prefs[k] === false);
+      const tz = typeof b.tz === 'string' && b.tz.length < 64 ? b.tz : null;
+      await table('POST', '?on_conflict=endpoint', [{ endpoint: sub.endpoint, who: b.who, sub, prefs, tz, updated_at: new Date().toISOString() }], 'resolution=merge-duplicates,return=minimal');
+      return json(res, 200, { ok: true });
+    }
+
+    if (r === 'unsub' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (typeof (b && b.endpoint) !== 'string') return json(res, 400, { code: 'invalid_argument' });
+      await table('DELETE', `?endpoint=eq.${encodeURIComponent(b.endpoint)}`);
+      return json(res, 200, { ok: true });
+    }
+
+    if (r === 'test' && req.method === 'POST') {
+      const b = await readBody(req);
+      const rows = (await table('GET', `?endpoint=eq.${encodeURIComponent(String(b && b.endpoint))}&select=endpoint,sub,prefs,tz`)) || [];
+      if (!rows.length) return json(res, 404, { code: 'not_found' });
+      const sent = await pushTo(rows, { title: 'Meter Maids', body: 'Notifications are working on this device.', tag: 'mm-test', url: '/meter-maids' });
+      return json(res, sent ? 200 : 502, { sent });
+    }
+
+    return json(res, 404, { code: 'not_found' });
+  } catch (e) {
+    console.error('Meter Maids error:', e && e.message);
+    return json(res, e && e.status === 503 ? 503 : 500, { code: 'unavailable', message: 'Something went wrong. Try again.' });
+  }
+};

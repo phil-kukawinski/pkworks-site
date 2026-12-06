@@ -1,7 +1,19 @@
 {
   "cleanUrls": true,
   "trailingSlash": false,
-  "redirects": [
-    { "source": "/meter-maids", "destination": "https://claude.ai/artifact/32rZEKBHu8yvAPkAqAbqjZ", "permanent": false }
+  "rewrites": [
+    { "source": "/meter-maids", "destination": "/api/meter-maids?r=page" },
+    { "source": "/meter-maids/login", "destination": "/api/meter-maids?r=login" },
+    { "source": "/meter-maids/logout", "destination": "/api/meter-maids?r=logout" }
+  ],
+  "functions": {
+    "api/meter-maids.js": { "maxDuration": 30, "includeFiles": "api/_mm/app.html" }
+  },
+  "crons": [
+    { "path": "/api/meter-maids?r=cron", "schedule": "0 13 * * *" }
+  ],
+  "headers": [
+    { "source": "/meter-maids-sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/meter-maids/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }
   ]
 }
