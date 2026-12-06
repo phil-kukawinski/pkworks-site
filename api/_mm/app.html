@@ -358,6 +358,8 @@ dialog .disp{font-size:32px;color:var(--red)}
 .swaplist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .swapopt{width:100%;text-align:left;border:2px solid var(--line);background:transparent;color:var(--ink);border-radius:14px;padding:10px 14px;min-height:52px;display:grid;gap:2px;font:inherit}
 .swapopt b{font-size:16px}.swapopt span{font-size:13px;color:var(--soft)}
+.skipopt{border-color:var(--red);margin:6px 0 4px}.skipopt b{color:var(--red)}
+.ch.isdone.skipd b{text-decoration:none}
 .swaplist .empty{padding:8px 0;color:var(--soft)}
 .house{margin-top:26px}
 .house-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
@@ -420,6 +422,7 @@ dialog .disp{font-size:32px;color:var(--red)}
 
 <dialog id="swapDlg"><form method="dialog">
   <div class="disp" id="swapTitle">Swap</div>
+  <button type="button" class="swapopt skipopt" id="skipBtn"><b>Doesn’t need doing today</b><span>Like no mail to sort, or no laundry to fold. It won’t come up again until it’s next due, and you get a chore that needs doing in its place.</span></button>
   <p class="note" id="swapNote"></p>
   <ul class="swaplist" id="swapList"></ul>
   <div class="acts"><button type="button" class="btn" data-close>Cancel</button></div>
@@ -481,13 +484,13 @@ function renderEnergy(){
 function item(c,mode){
   const t=today(),due=nextDue(c),d=diff(t,due);
   let when='';
-  if(mode==='done')when=`Done${c.lastBy?' by '+esc(c.lastBy):''}`;
+  if(mode==='done')when=c.lastSkip?`Not needed today${c.lastBy?' · marked by '+esc(c.lastBy):''}`:`Done${c.lastBy?' by '+esc(c.lastBy):''}`;
   else if(mode==='today'||mode==='mine'||mode==='house')when=d<0?(d===-1?'Early: due tomorrow':'Early: due '+fmt(due,{weekday:'short'})):d>0?`<span class="late-t">${d} day${d>1?'s':''} late</span>`:'Due today';
   else if(mode==='soon')when=d===-1?'Tomorrow':fmt(due,{weekday:'long'});
   else if(mode==='archived')when=okDate(c.last)?`Last done ${fmt(c.last)}`:'Archived';
   else when=c.paused?'Archived':freqName(c.every)+(okDate(c.last)?` · last ${fmt(c.last)}${c.lastBy?' by '+esc(c.lastBy):''}`:'');
   const tick=(mode==='all'||mode==='done'||mode==='archived')?'':`<button class="tick" data-done="${esc(c.id)}" aria-label="Mark ${esc(c.name)} done">${TICK}</button>`;
-  return `<li class="ch ${['today','mine','house'].includes(mode)&&d>0?'late':''} ${mode==='done'?'isdone':''} ${c.paused?'paused':''}" data-id="${esc(c.id)}">${tick}<div class="ct"><b>${esc(c.name)}</b><span class="meta">${mode!=='all'?`<span class="chip">${esc(c.room)}</span>`:''}${isNewToMe(c)?`<span class="newtag">New from ${esc(other())}</span>`:''}${mode==='house'?`<span class="asg ${plan[c.id]===me?'me':PEOPLE.includes(plan[c.id])?'':'none'}">${plan[c.id]===me?'Yours':PEOPLE.includes(plan[c.id])?esc(plan[c.id])+'’s':'Nobody yet'}</span>`:ownerTag(c.owner)?`<span class="who-t">${ownerTag(c.owner)}</span>`:''}${mode!=='all'?`<span class="eff">${KIND[kindOf(c)]}</span>`:''}${prioOf(c)<=2?`<span class="pri">${PRIO[prioOf(c)-1][1]}</span>`:''}<span>${when}</span></span></div><div class="acts2">${mode==='mine'?`<button class="ed sw" data-swap="${esc(c.id)}" aria-label="Swap ${esc(c.name)} for something else">Swap</button>`:mode==='house'&&!PEOPLE.includes(plan[c.id])&&lvlOf(me)!=null&&canHave(me,c)?`<button class="ed sw" data-take="${esc(c.id)}" aria-label="Put ${esc(c.name)} on my list">Take</button>`:''}${mode==='archived'?`<button class="ed sw" data-restore="${esc(c.id)}" aria-label="Restore ${esc(c.name)}">Restore</button>`:''}${mode==='house'||mode==='done'?'':`<button class="ed" data-edit="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">Edit</button>`}</div></li>`;
+  return `<li class="ch ${['today','mine','house'].includes(mode)&&d>0?'late':''} ${mode==='done'?(c.lastSkip?'isdone skipd':'isdone'):''} ${c.paused?'paused':''}" data-id="${esc(c.id)}">${tick}<div class="ct"><b>${esc(c.name)}</b><span class="meta">${mode!=='all'?`<span class="chip">${esc(c.room)}</span>`:''}${isNewToMe(c)?`<span class="newtag">New from ${esc(other())}</span>`:''}${mode==='house'?`<span class="asg ${plan[c.id]===me?'me':PEOPLE.includes(plan[c.id])?'':'none'}">${plan[c.id]===me?'Yours':PEOPLE.includes(plan[c.id])?esc(plan[c.id])+'’s':'Nobody yet'}</span>`:ownerTag(c.owner)?`<span class="who-t">${ownerTag(c.owner)}</span>`:''}${mode!=='all'?`<span class="eff">${KIND[kindOf(c)]}</span>`:''}${prioOf(c)<=2?`<span class="pri">${PRIO[prioOf(c)-1][1]}</span>`:''}<span>${when}</span></span></div><div class="acts2">${mode==='mine'?`<button class="ed sw" data-swap="${esc(c.id)}" aria-label="Swap ${esc(c.name)} for something else">Swap</button>`:mode==='house'&&!PEOPLE.includes(plan[c.id])&&lvlOf(me)!=null&&canHave(me,c)?`<button class="ed sw" data-take="${esc(c.id)}" aria-label="Put ${esc(c.name)} on my list">Take</button>`:''}${mode==='archived'?`<button class="ed sw" data-restore="${esc(c.id)}" aria-label="Restore ${esc(c.name)}">Restore</button>`:''}${mode==='house'||mode==='done'?'':`<button class="ed" data-edit="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">Edit</button>`}</div></li>`;
 }
 
 function cleanerInfo(){
@@ -532,7 +535,7 @@ function lastDone(c){
   if(c.paused)return 'Archived';
   if(!okDate(c.last))return 'Not checked off yet';
   const d=diff(today(),c.last),ago=d<=0?'today':d===1?'yesterday':d+' days ago';
-  return `Last done ${fmt(c.last)} (${ago})${c.lastBy?' by '+esc(c.lastBy):''}`;
+  return `${c.lastSkip?'Marked not needed':'Last done'} ${fmt(c.last)} (${ago})${c.lastBy?' by '+esc(c.lastBy):''}`;
 }
 function srow(x){
   const {l,c}=x,on=!!c,v=c||{name:l[1],every:l[3],effort:l[4],owner:'Either'},id=c?c.id:l[0],dis=on?'':'disabled';
@@ -641,7 +644,7 @@ const canHave=(p,c)=>!PEOPLE.includes(c.owner)||c.owner===p;
 const doneToday=(c,t)=>c.last===t;
 const skipped=(p,id)=>(planSkip[p]||[]).includes(id);
 // What someone has today, by group: their list plus what they've checked off.
-const countsOf=(p,t)=>{const n={d:0,w:0,m:0};for(const c of chores){if(c.paused||c.pending||!c.name)continue;if((doneToday(c,t)&&c.lastBy===p)||(!doneToday(c,t)&&plan[c.id]===p))n[kindOf(c)]++}return n};
+const countsOf=(p,t)=>{const n={d:0,w:0,m:0};for(const c of chores){if(c.paused||c.pending||!c.name)continue;if((doneToday(c,t)&&!c.lastSkip&&c.lastBy===p)||(!doneToday(c,t)&&plan[c.id]===p))n[kindOf(c)]++}return n};
 const within=(n,caps)=>n.d<=caps.d&&n.w<=caps.w&&n.m<=caps.m;
 // Swapping or taking a chore can stretch you one energy level higher.
 const stretch=p=>capsOf(Math.min(10,(lvlOf(p)??5)+1));
@@ -655,7 +658,7 @@ function allocate(t,cur){
   for(const p of PEOPLE){caps[p]=capsOf(lvlOf(p)??5);cnt[p]={d:0,w:0,m:0,n:0}}
   for(const c of chores){
     if(c.paused||c.pending||!c.name)continue;
-    const p=doneToday(c,t)?(PEOPLE.includes(c.lastBy)?c.lastBy:null):(PEOPLE.includes(cur[c.id])?cur[c.id]:null);
+    const p=doneToday(c,t)?(!c.lastSkip&&PEOPLE.includes(c.lastBy)?c.lastBy:null):(PEOPLE.includes(cur[c.id])?cur[c.id]:null);
     if(p){cnt[p][kindOf(c)]++;cnt[p].n++}
   }
   const out={};
@@ -686,7 +689,7 @@ async function rebalance(changed){
 function evenOut(t,cur,upd){
   const caps={},cnt={};
   for(const p of PEOPLE){caps[p]=capsOf(lvlOf(p)??5);cnt[p]={d:0,w:0,m:0}}
-  for(const c of chores){if(c.paused||c.pending||!c.name)continue;const p=doneToday(c,t)?c.lastBy:cur[c.id];if(PEOPLE.includes(p))cnt[p][kindOf(c)]++}
+  for(const c of chores){if(c.paused||c.pending||!c.name)continue;const p=doneToday(c,t)?(c.lastSkip?null:c.lastBy):cur[c.id];if(PEOPLE.includes(p))cnt[p][kindOf(c)]++}
   for(const p of PEOPLE){
     if(lvlOf(p)==null)continue;
     const q=PEOPLE.find(x=>x!==p);
@@ -746,7 +749,7 @@ function render(){
   $('#ftabs').innerHTML=TABS.map(k=>`<button class="ftab" role="tab" data-ftab="${k}" aria-selected="${k===tab}">${k}<i>${lists[k].length}</i></button>`).join('');
   const modeOf=c=>tab===me?'mine':tab===o?'today':tab==='Completed'||(tab==='All'&&doneToday(c,t))?'done':tab==='Upcoming'?'soon':tab==='Archived'?'archived':'house';
   const heldNote=rest.length?(on==null?`“Nobody yet” chores are held for ${o} until they check in, or didn’t fit today’s energy. `:'“Nobody yet” chores didn’t fit either of your energy today. '):'';
-  const tnote={All:heldNote+'Anyone can check anything off.',Unassigned:heldNote+'Take one to put it on your list.',[o]:`Anyone can check anything off.`,Upcoming:'The next 7 days. Check one off early if you get to it.',Archived:'Archived chores don’t come up until you restore them.'}[tab]||'';
+  const tnote={[me]:'Nothing to do for one? Tap Swap, then “Doesn’t need doing today.”',All:heldNote+'Anyone can check anything off.',Unassigned:heldNote+'Take one to put it on your list.',[o]:`Anyone can check anything off.`,Upcoming:'The next 7 days. Check one off early if you get to it.',Archived:'Archived chores don’t come up until you restore them.'}[tab]||'';
   $('#tabNote').textContent=tnote;$('#tabNote').hidden=!tnote||!lists[tab].length;
   const empty={
     [me]:`<div class="disp">${open.length?'Nothing on your list':'All caught up!'}</div>${!live.length?'Add chores from the chore list below.':open.length?'Everything due today is on '+esc(o)+'’s list or unassigned.':'Nothing else is due today. Go put your feet up.'}`,
@@ -780,9 +783,9 @@ async function prune(){
 async function markDone(id,li){
   const c=chores.find(x=>x.id===id);if(!c||busy.has(id)||!db)return;
   busy.add(id);if(li)li.classList.add('gone');
-  const prev={last:okDate(c.last)?c.last:null,lastBy:c.lastBy||null},t=today();
+  const prev={last:okDate(c.last)?c.last:null,lastBy:c.lastBy||null,lastSkip:!!c.lastSkip},t=today();
   try{
-    await db.collection('chores').doc(id).update({last:t,lastBy:me});
+    await db.collection('chores').doc(id).update({last:t,lastBy:me,lastSkip:false});
     const ref=db.collection('log').doc();
     await ref.set({chore:id,name:c.name,by:me,day:t,at:Date.now()});
     toast(`${c.name}: done!`,async()=>{await db.collection('chores').doc(id).update(prev);await ref.delete()});
@@ -818,8 +821,8 @@ function openSwap(id){
   const from=chores.find(x=>x.id===id),t=today(),lv=lvlOf(me);if(!from||lv==null)return;
   swapFrom=id;
   const list=swapChoices(id,t);
-  $('#swapTitle').textContent=`Swap “${from.name}”`;
-  $('#swapNote').textContent=`Pick something else to do today. ${lv<10?`You can stretch one level above your ${lv}: ${capText(lv+1)}.`:'At a 10 you can take anything that fits.'}`;
+  $('#swapTitle').textContent=from.name;
+  $('#swapNote').textContent=`Or swap it for something else. ${lv<10?`You can stretch one level above your ${lv}: ${capText(lv+1)}.`:'At a 10 you can take anything that fits.'}`;
   $('#swapList').innerHTML=list.length?list.map(c=>{const d=diff(t,nextDue(c));const when=d>0?`${d} day${d>1?'s':''} late`:d===0?'Due today':d===-1?'Due tomorrow':'Due '+fmt(nextDue(c),{weekday:'long'});return `<li><button type="button" class="swapopt" data-swapto="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc(c.room)} · ${KIND[kindOf(c)]}${prioOf(c)<=2?' · '+PRIO[prioOf(c)-1][1]:''} · ${when}</span></button></li>`}).join(''):'<li class="empty">Nothing else is free that fits today’s energy. Anything on '+esc(other())+'’s list stays with them.</li>';
   $('#swapDlg').showModal();
 }
@@ -830,6 +833,33 @@ async function doSwap(toId){
   const next={...plan,[from.id]:null,[to.id]:me},sk={...planSkip,[me]:[...new Set([...(planSkip[me]||[]),from.id])].filter(x=>x!==to.id)};
   plan=next;planSkip=sk;render();
   try{await savePlan(t,next,sk);toast(`Swapped in ${to.name}`,()=>savePlan(t,prevA,prevS))}catch(e){fail(e)}
+}
+// Not needed today: counts as done for its schedule, but not as work, so the person whose list
+// it was on gets a chore that does need doing in its place (one that fits their energy).
+function replacementFor(p,t,skipId){
+  const lv=lvlOf(p);if(lv==null)return null;
+  const sc=chores.find(x=>x.id===skipId),base=countsOf(p,t),caps=capsOf(lv);
+  if(sc&&plan[skipId]===p)base[kindOf(sc)]--;
+  const fits=c=>{const n={...base};n[kindOf(c)]++;return within(n,caps)};
+  const rank=c=>diff(t,nextDue(c))>=0?0:1;
+  return chores.filter(c=>c.id!==skipId&&!c.pending&&!c.paused&&c.name&&!doneToday(c,t)&&!PEOPLE.includes(plan[c.id])&&canHave(p,c)&&!skipped(p,c.id)&&diff(nextDue(c),t)<=7&&fits(c))
+    .sort((a,b)=>rank(a)-rank(b)||prioOf(a)-prioOf(b)||nextDue(a).localeCompare(nextDue(b))||a.name.localeCompare(b.name))[0]||null;
+}
+async function notNeeded(id){
+  const c=chores.find(x=>x.id===id),t=today();
+  if($('#swapDlg').open)$('#swapDlg').close();
+  if(!c||!db||busy.has(id))return;
+  const owner=PEOPLE.includes(plan[id])?plan[id]:null,rep=owner&&planDay===t?replacementFor(owner,t,id):null;
+  const prev={last:okDate(c.last)?c.last:null,lastBy:c.lastBy||null,lastSkip:!!c.lastSkip},prevA={...plan},prevS=planSkip;
+  busy.add(id);
+  try{
+    await db.collection('chores').doc(id).update({last:t,lastBy:me,lastSkip:true});
+    if(planDay===t){const next={...plan,[id]:null};if(rep)next[rep.id]=owner;plan=next;render();await savePlan(t,next,planSkip)}
+    const who=owner===me?'your':esc(owner||'')+'’s';
+    const msg=`${c.name}: not needed today. `+(rep?(owner===me?`Added ${rep.name} to your list instead.`:`${owner} got ${rep.name} instead.`):owner?`Nothing else that needs doing fits ${who} energy.`:'');
+    toast(msg.trim(),async()=>{await db.collection('chores').doc(id).update(prev);if(planDay===t)await savePlan(t,prevA,prevS)});
+  }catch(e){fail(e)}
+  busy.delete(id);
 }
 function markSeen(){if(!db||!seenLoaded)return;try{Promise.resolve(db.doc('seen/'+me).set({at:Date.now()})).catch(()=>{})}catch(e){}}
 
@@ -943,6 +973,7 @@ document.addEventListener('click',ev=>{
   else if(b.dataset.ftab){curTab=b.dataset.ftab;render();const ft=document.querySelector(`[data-ftab="${curTab}"]`);if(ft)ft.scrollIntoView({block:'nearest',inline:'nearest'})}
   else if(b.dataset.restore)restoreChore(b.dataset.restore);
   else if(b.dataset.swapto)doSwap(b.dataset.swapto);
+  else if(b.id==='skipBtn'){if(swapFrom)notNeeded(swapFrom)}
   else if(b.id==='ntfOn')ntfOn();
   else if(b.id==='ntfOff')ntfOff();
   else if(b.id==='ntfTest')ntfTest();
