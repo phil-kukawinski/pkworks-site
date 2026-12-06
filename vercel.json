@@ -11,7 +11,9 @@
   },
   "crons": [
     { "path": "/api/meter-maids?r=cron&run=early", "schedule": "0 12 * * *" },
-    { "path": "/api/meter-maids?r=cron&run=late", "schedule": "0 13 * * *" }
+    { "path": "/api/meter-maids?r=cron&run=late", "schedule": "0 13 * * *" },
+    { "path": "/api/meter-maids?r=cron&run=pm-early", "schedule": "0 19 * * *" },
+    { "path": "/api/meter-maids?r=cron&run=pm-late", "schedule": "0 20 * * *" }
   ],
   "headers": [
     { "source": "/meter-maids-sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },

@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const PEOPLE = ['Lauren', 'Phil'];
-const HOUSE_TZ = 'America/New_York'; // reminders go out at 8 am here
+const HOUSE_TZ = 'America/New_York'; // reminders go out at 8 am and 3 pm here
 const APP_URL = 'https://www.pkworks.co/meter-maids';
 const COOKIE = 'mm_auth';
 const MAX_AGE = 400 * 24 * 3600; // browsers keep a cookie at most 400 days
@@ -235,12 +235,12 @@ function morningFor(who, docs, today) {
   return { title: `Good morning, ${who}`, body, tag: 'mm-morning' };
 }
 
-// Morning email: the same reminder, with one-tap check-in buttons.
+// Afternoon email (3 pm Eastern): the check-in reminder, with one-tap check-in buttons.
 function dailyEmailFor(who, docs, today) {
   const other = PEOPLE.find(x => x !== who), n = choresDueToday(docs, today).length;
   const theirs = +((docs['energy/' + today] || {})[other]) || null;
   const lines = [
-    n ? `${plural(n, 'chore')} ${n === 1 ? 'is' : 'are'} due today. Tap your energy and Meter Maids will split them between you and ${other}, sized to how you both feel.` : 'Nothing is due today. Check in anyway so the week stays on track.',
+    n ? `${plural(n, 'chore')} ${n === 1 ? 'is' : 'are'} still due today. Tap your energy and Meter Maids will split them between you and ${other}, sized to how you both feel.` : 'Nothing else is due today. Check in anyway so the week stays on track.',
     theirs ? `${other} checked in at ${theirs}.` : `${other} hasn’t checked in yet.`,
     cleanerNote(docs, today)
   ].filter(Boolean);
@@ -250,16 +250,16 @@ function dailyEmailFor(who, docs, today) {
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"></head><body style="margin:0;padding:0;background:#f7f5f2">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f5f2"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-<tr><td style="background:#e4e8ea;border-radius:18px 18px 0 0;padding:26px 26px 20px"><div style="font:600 13px Helvetica,Arial,sans-serif;color:#86691f">The Kukawinski House</div><div style="font:400 44px/1 Georgia,'Times New Roman',serif;text-transform:uppercase;color:#a65b48">Meter Maids</div><div style="font:16px/1.4 Helvetica,Arial,sans-serif;color:#3f1a10;margin-top:6px">Good morning, ${esc(who)}. How’s your energy today?</div></td></tr>
+<tr><td style="background:#e4e8ea;border-radius:18px 18px 0 0;padding:26px 26px 20px"><div style="font:600 13px Helvetica,Arial,sans-serif;color:#86691f">The Kukawinski House</div><div style="font:400 44px/1 Georgia,'Times New Roman',serif;text-transform:uppercase;color:#a65b48">Meter Maids</div><div style="font:16px/1.4 Helvetica,Arial,sans-serif;color:#3f1a10;margin-top:6px">Hi ${esc(who)}. How’s your energy today?</div></td></tr>
 <tr><td style="background:#fffdfb;border:2px solid #e6ddd5;border-top:0;border-radius:0 0 18px 18px;padding:24px 22px">
 ${lines.map(l => `<p style="margin:0 0 10px;font:16px/1.5 Helvetica,Arial,sans-serif;color:#3f1a10">${esc(l)}</p>`).join('')}
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:14px 0 4px"><tr>${nums.slice(0, 5).map(btn).join('')}</tr><tr>${nums.slice(5).map(btn).join('')}</tr></table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:240px"><tr><td style="font:13px Helvetica,Arial,sans-serif;color:#7a5f55">Running on empty</td><td align="right" style="font:13px Helvetica,Arial,sans-serif;color:#7a5f55">Ready for anything</td></tr></table>
 <p style="margin:16px 0 0;font:14px/1.5 Helvetica,Arial,sans-serif;color:#7a5f55">Tapping a number opens Meter Maids and checks you in. You may need to enter the household password the first time on this device.</p>
 </td></tr>
-<tr><td style="padding:16px 8px;font:13px/1.5 Helvetica,Arial,sans-serif;color:#7a5f55">You get this at 8 am Eastern on days you haven’t checked in yet. To stop it, open Meter Maids and turn off the morning email in the Notifications card at the bottom.</td></tr>
+<tr><td style="padding:16px 8px;font:13px/1.5 Helvetica,Arial,sans-serif;color:#7a5f55">You get this at 3 pm Eastern on days you haven’t checked in yet. To stop it, open Meter Maids and turn off the afternoon email in the Notifications card at the bottom.</td></tr>
 </table></td></tr></table></body></html>`;
-  const text = [`Good morning, ${who}. How’s your energy today?`, '', ...lines, '', 'Tap to check in:', ...nums.map(k => `${k}: ${link(k)}`), '', 'To stop this email, turn off the morning email in Meter Maids, in the Notifications card at the bottom.'].join('\n');
+  const text = [`Hi ${who}. How’s your energy today?`, '', ...lines, '', 'Tap to check in:', ...nums.map(k => `${k}: ${link(k)}`), '', 'To stop this email, turn off the afternoon email in Meter Maids, in the Notifications card at the bottom.'].join('\n');
   return { subject: n ? `Meter Maids: check in, ${plural(n, 'chore')} due today` : 'Meter Maids: check in for today', html, text };
 }
 
@@ -272,7 +272,7 @@ async function dailyEmails(docs, today) {
     const to = emailOf(who), pref = docs['prefs/' + who];
     if (!to || (pref && pref.dailyEmail === false) || checkedIn(who, docs, today)) { out[who] = 'skipped'; continue; }
     try { await sendEmail(to, dailyEmailFor(who, docs, today)); out[who] = 'sent'; }
-    catch (e) { console.error('Morning email failed for', who, e.message); out[who] = 'failed'; }
+    catch (e) { console.error('Check-in email failed for', who, e.message); out[who] = 'failed'; }
   }
   return out;
 }
@@ -373,16 +373,18 @@ async function weekly(docs, today) {
 
 const nowIn = (tz, opt) => new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: tz }, opt)).format(new Date());
 
-// Runs twice a day (12:00 and 13:00 UTC) so that one run always falls in the 8 am Eastern hour,
-// summer or winter. Only that run sends. A note in the data stops a repeat on the same day.
+// Runs at 12:00 and 13:00 UTC so one run always falls in the 8 am Eastern hour, and at 19:00 and
+// 20:00 UTC for the 3 pm hour, summer or winter. Only those runs send. A note in the data stops a repeat.
 async function scheduled(force) {
   const hour = Number(nowIn(HOUSE_TZ, { hour: 'numeric', hourCycle: 'h23' }));
-  if (hour !== 8 && !force) return { skipped: `it is ${hour}:00 Eastern` };
+  // 8 am: phone reminders, and the Saturday summary. 3 pm: the check-in email.
+  if (hour !== 8 && hour !== 15 && !force) return { skipped: `it is ${hour}:00 Eastern` };
   const docs = (await rpc('mm_all', { since: -1 })).docs || {};
   const today = dayIn(HOUSE_TZ), sent = Object.assign({}, docs['system/sent']), out = {};
-  if ((force === 'daily' || !force) && sent.daily !== today) { out.daily = await morning(docs); out.dailyEmail = await dailyEmails(docs, today); sent.daily = today; }
+  if ((force === 'daily' || (!force && hour === 8)) && sent.daily !== today) { out.daily = await morning(docs); sent.daily = today; }
+  if ((force === 'checkin' || (!force && hour === 15)) && sent.checkin !== today) { out.dailyEmail = await dailyEmails(docs, today); sent.checkin = today; }
   const saturday = nowIn(HOUSE_TZ, { weekday: 'short' }) === 'Sat';
-  if ((force === 'weekly' || (!force && saturday)) && sent.weekly !== today) { out.weekly = await weekly(docs, today); sent.weekly = today; }
+  if ((force === 'weekly' || (!force && saturday && hour === 8)) && sent.weekly !== today) { out.weekly = await weekly(docs, today); sent.weekly = today; }
   if (Object.keys(out).length) await rpc('mm_write', { ops: [{ op: 'set', path: 'system/sent', data: sent }] });
   return out;
 }
@@ -395,7 +397,7 @@ module.exports = async (req, res) => {
     if (r === 'cron') {
       const want = env('CRON_SECRET');
       if (!want || req.headers.authorization !== `Bearer ${want}`) return json(res, 401, { code: 'unauthenticated' });
-      const force = ['daily', 'weekly'].includes(url.searchParams.get('force')) ? url.searchParams.get('force') : null;
+      const force = ['daily', 'weekly', 'checkin'].includes(url.searchParams.get('force')) ? url.searchParams.get('force') : null;
       return json(res, 200, await scheduled(force));
     }
 

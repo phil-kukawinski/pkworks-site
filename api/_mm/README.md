@@ -11,7 +11,7 @@ It has its own database (a Supabase project used only by Meter Maids) and its ow
 - `api/_mm/schema.sql`: the database setup. Run it once in the Supabase SQL editor.
 - `meter-maids/`: the icons and the home-screen manifest (public, no data in them).
 - `meter-maids-sw.js`: shows notifications on the phone (public, no data in it).
-- `vercel.json`: sends `/meter-maids`, `/meter-maids/login` and `/meter-maids/logout` to the server, and calls the scheduler at 12:00 and 13:00 UTC every day. Only the run that lands in the 8 am Eastern hour sends anything, so reminders stay at 8 am Eastern through daylight saving changes. A note in the data (`system/sent`) stops the same reminder going out twice in a day.
+- `vercel.json`: sends `/meter-maids`, `/meter-maids/login` and `/meter-maids/logout` to the server, and calls the scheduler at 12:00, 13:00, 19:00 and 20:00 UTC every day. Only the runs that land in the 8 am or 3 pm Eastern hour send anything, so the times stay put through daylight saving changes. A note in the data (`system/sent`) stops the same reminder going out twice in a day.
 
 ## Settings (Vercel → pkworks-site → Settings → Environment Variables, Production)
 
@@ -33,16 +33,17 @@ Redeploy after changing a setting.
 
 Each day, each person checks in with their energy (1 to 10), and Meter Maids splits the chores that are due between the two of them.
 
-- **Budget.** Energy 1 to 6 gives that many points; 7, 8, 9 and 10 give 8, 10, 12 and 14. Easy chores cost 1, medium 2, big 3. A rest day (1 to 3) gets at most 3 easy chores. A steady day (4 to 6) gets easy and medium ones. A full-steam day (7 to 10) can get anything.
+- **Budget.** Energy 1 to 6 gives that many points; 7, 8, 9 and 10 give 8, 10, 12 and 14. Easy chores cost 1, medium 2, big 3. A rest day (1 to 3) gets at most 3 easy chores. A steady day (4 to 6) gets easy and medium ones. A full-steam day (7 to 10) can get big ones. Chores that come up monthly or less often are only handed out on a 9 or 10.
 - **Order.** The most overdue chores are handed out first. A chore that belongs to one person goes to them if it fits, otherwise to the other person. A chore for either of you goes to whoever has more room left.
 - **No doubles.** The split is saved for the day (`plan/<date>` in the data), so each chore is on one list at most, and both phones show the same lists. Someone who hasn't checked in yet is counted at a 5 so their share is held for them, but nothing is put on their list until they check in.
 - **Done means done.** A chore checked off today goes to "Done today", counts against the budget of whoever did it, and isn't handed out again. It comes back when it's next due by its schedule (a daily chore, the next calendar day).
-- **Changing your energy** takes back your unfinished chores and splits them again. Taking a chore yourself puts it on your list.
+- **Changing your energy** takes back your unfinished chores and splits them again.
+- **Swap** (on each of your chores) trades it for another chore nobody has, due today or in the next 7 days. The one you swapped out isn't handed back to you that day; it can go to the other person. **Take** (on chores nobody has) adds one to your list. Either way you can go at most 1 point over your budget; a swap or take can pick a monthly chore on any day as long as it fits.
 - Anything that doesn't fit either budget is listed under "Not on anyone's list today", where either of you can take it.
 
-## Morning email
+## Check-in email
 
-At 8 am Eastern, each person who hasn't checked in yet gets an email asking how their energy is, with buttons 1 to 10. A button opens Meter Maids and checks them in at that number (after the household password, if that device isn't signed in). It says how many chores are due and whether the other person has checked in. Each person can turn theirs off in the Notifications card at the bottom of the app.
+At 3 pm Eastern, each person who hasn't checked in yet gets an email asking how their energy is, with buttons 1 to 10. A button opens Meter Maids and checks them in at that number (after the household password, if that device isn't signed in). It says how many chores are due and whether the other person has checked in. Each person can turn theirs off in the Notifications card at the bottom of the app.
 
 ## Notifications
 
@@ -50,7 +51,7 @@ Each person turns them on per device from the Notifications card at the bottom o
 
 - a chore is given to you, or the other person takes one of yours
 - the other person checks something off
-- the morning reminder to check in, if you haven't yet (how many chores are due, the cleaner coming)
+- the 8 am reminder to check in, if you haven't yet (how many chores are due, the cleaner coming)
 - your turn to review the chore list
 
 ## Weekly email
